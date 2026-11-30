@@ -26,11 +26,16 @@ jobs:
           show-progress: false
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install Qwik
         run: npm install
         working-directory: ./qwik-docs
       
-      - name: Install Qwik
+      - name: Build Qwik
         run: npm run build
         working-directory: ./qwik-docs
      
