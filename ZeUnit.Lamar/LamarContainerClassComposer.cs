@@ -7,7 +7,7 @@ namespace ZeUnit.Lamar;
 
 
 
-public class LamarContainerClassComposer : IZeClassComposer
+public class LamarContainerClassComposer : IZeClassComposer, IDisposable
 {
     private readonly Container container;
     private bool disposedValue;

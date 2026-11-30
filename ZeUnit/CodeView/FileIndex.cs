@@ -28,49 +28,83 @@ namespace ZeUnit.CodeView
         }
     }
 
-    public class ZeCodeSolutionProvider
+    public class ZeCodeSolutionProvider : IDisposable
     {
-        private IFileInfo solution;
-        public ZeCodeSolutionProvider()
+        private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
         {
-            var dir = new DirectoryInfo(Environment.CurrentDirectory);
-            var found = false;
+            "bin",
+            "obj",
+            ".git",
+            "node_modules",
+            ".vs",
+            ".idea",
+            "TestResults",
+            "Artifacts"
+        };
 
-            while (!found && dir != null)
+        private readonly string? solutionDirectory;
+
+        public ZeCodeSolutionProvider(string? startDirectory = null)
+        {
+            var dir = new DirectoryInfo(startDirectory ?? Environment.CurrentDirectory);
+
+            while (dir != null)
             {
-                Provider = new PhysicalFileProvider(dir.FullName);
-                solution = Provider.GetDirectoryContents(string.Empty)
-                    .FirstOrDefault(x => x.PhysicalPath.EndsWith("sln"))!;
-                found = solution!= null;
+                var slnPath = Directory.EnumerateFiles(dir.FullName, "*.sln").FirstOrDefault();
+                if (slnPath != null)
+                {
+                    solutionDirectory = Path.GetDirectoryName(slnPath);
+                    Provider = new PhysicalFileProvider(solutionDirectory!);
+                    return;
+                }
+
                 dir = dir.Parent;
             }
-            Console.WriteLine("Solution Path:" + solution?.PhysicalPath);
+
+            Provider = new NullFileProvider();
         }
 
-        public IFileProvider Provider { get; private set; }
+        public IFileProvider Provider { get; }
 
         public ICollection<IFileInfo> Code()
         {
-            ICollection<IFileInfo> files = new List<IFileInfo>();
-            GetFiles(new FileInfo(solution.PhysicalPath).Directory.FullName, files);
+            var files = new List<IFileInfo>();
+            if (solutionDirectory == null)
+            {
+                return files;
+            }
+
+            GetFiles(string.Empty, files);
             return files;
         }
-        private void GetFiles(string path, ICollection<IFileInfo> files)
+
+        private void GetFiles(string subpath, ICollection<IFileInfo> files)
         {
-            IFileProvider provider = new PhysicalFileProvider(path);
-
-            var contents = provider.GetDirectoryContents("");
-
+            var contents = Provider.GetDirectoryContents(subpath);
             foreach (var content in contents)
             {
                 if (content.IsDirectory)
                 {
-                    GetFiles(content.PhysicalPath, files);
+                    if (IgnoredDirectories.Contains(content.Name))
+                    {
+                        continue;
+                    }
+
+                    var nextSubpath = string.IsNullOrEmpty(subpath) ? content.Name : $"{subpath}/{content.Name}";
+                    GetFiles(nextSubpath, files);
                 }
-                else if (content.Name.ToLower().EndsWith(".cs"))
+                else if (content.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 {
                     files.Add(content);
                 }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Provider is IDisposable disposable)
+            {
+                disposable.Dispose();
             }
         }
     }

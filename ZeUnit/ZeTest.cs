@@ -14,6 +14,8 @@ public class ZeTest
     
     public bool Skipped { get; set; } = false;
 
+    public string? SkipReason { get; set; }
+
     public IZeClassFactory? ClassFactory { get; set; }
     
     public TypeInfo? Class { get; set; }    

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Reflection;
 using ZeUnit.Binders;
 using ZeUnit.CodeView;
@@ -32,10 +33,20 @@ public class ZeDependencyChainParser
 
 public class ZeDiscovery : IEnumerable<ZeTest>
 {
-    private static FileIndexParser parser = new();
-    private readonly MethodCodeInfo[] codeProvider = new ZeCodeSolutionProvider().Code()
-        .SelectMany(n=> parser.ReadTest(n))
-        .ToArray();
+    private static readonly FileIndexParser Parser = new();
+    private static readonly ConcurrentDictionary<string, MethodCodeInfo[]> CodeCache = new();
+    private readonly MethodCodeInfo[] codeProvider = GetCachedCodeInfo();
+
+    private static MethodCodeInfo[] GetCachedCodeInfo()
+    {
+        return CodeCache.GetOrAdd(Environment.CurrentDirectory, static dir =>
+        {
+            using var provider = new ZeCodeSolutionProvider(dir);
+            return provider.Code()
+                .SelectMany(n => Parser.ReadTest(n))
+                .ToArray();
+        });
+    }
    
     private readonly ZeDependencyChainParser _parser = new();
     private readonly List<ZeTest> tests = new();
@@ -76,34 +87,49 @@ public class ZeDiscovery : IEnumerable<ZeTest>
     public ZeDiscovery FromAssembly(Assembly source)
     {
         var errorClass = new DiscoveryErrorLifecycleFactory();
+        var tracker = new IndexTracker();
+        var factoriesByClass = new Dictionary<TypeInfo, IZeClassFactory>();
+
         foreach (var method in source
             .GetTypes()
             .SelectMany(type => (type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
             .Where(m => supportedTypes.Contains(m.ReturnType))))
         {
-            
-            var tracker = new IndexTracker(); // TODO: need to do away with this.
             var classType = method.DeclaringType!.GetTypeInfo();
             var attributes = method.GetCustomAttributes()
                 .ToArray();
+            var skipAttr = attributes.OfType<SkipAttribute>().FirstOrDefault()
+                ?? classType.GetCustomAttributes().OfType<SkipAttribute>().FirstOrDefault();
 
             var codeInfo = codeProvider
                         .FirstOrDefault(x => x.MethodName == method.Name && x.ClassName == classType.Name);
             try
             {
-                var lifecycle = classType.GetInterfaces()
-                    .Where(n => n.IsGenericType && n.GetGenericTypeDefinition() == typeof(IZeLifecycle<>))
-                    .Select(n => n.GenericTypeArguments[0])
-                    .FirstOrDefault();
+                if (!factoriesByClass.TryGetValue(classType, out var factory))
+                {
+                    var lifecycle = classType.GetInterfaces()
+                        .Where(n => n.IsGenericType && n.GetGenericTypeDefinition() == typeof(IZeLifecycle<>))
+                        .Select(n => n.GenericTypeArguments[0])
+                        .FirstOrDefault();
 
-                var factory = lifecycle != null
-                    ? CreateLifecycleFactory(lifecycle, classType)
-                    : new TransientLifecycleFactory(classType, new ComposerClassFactory(classType));
+                    factory = lifecycle != null
+                        ? CreateLifecycleFactory(lifecycle, classType)
+                        : new TransientLifecycleFactory(classType, new ComposerClassFactory(classType));
+
+                    factoriesByClass[classType] = factory;
+                }
 
                 var dependsOn = _parser.Parse(classType, method);
-                var composers = this.MethodFactory.Get(attributes);
+                var composers = this.MethodFactory.Get(attributes).ToArray();
+                var methodActivations = composers
+                    .SelectMany(n => n.Get(method).Select(a => (n.GetType().Name, a)))
+                    .ToArray();
 
-                var methodActivations = composers.SelectMany(n => n.Get(method).Select(a => (n.GetType().Name, a)));
+                foreach (var composer in composers)
+                {
+                    composer.Dispose();
+                }
+
                 foreach (var activation in methodActivations)
                 {
                     var index = tracker.IndexFor(classType.Name, method.Name);
@@ -116,7 +142,8 @@ public class ZeDiscovery : IEnumerable<ZeTest>
                         Method = method,
                         Arguments = () => activation.a.Arguments,
                         DependsOn = dependsOn,
-                        Skipped = attributes.Any(n => n is SkipAttribute)
+                        Skipped = skipAttr != null,
+                        SkipReason = skipAttr?.Reason
                     });
                 }
             }
@@ -131,7 +158,8 @@ public class ZeDiscovery : IEnumerable<ZeTest>
                     Method = errorClass.GetHandler(),
                     Arguments = () => new object[] { ex },
                     DependsOn = Array.Empty<string>(),
-                    Skipped = attributes.Any(n => n is SkipAttribute)
+                    Skipped = skipAttr != null,
+                    SkipReason = skipAttr?.Reason
                 });
             }
         }

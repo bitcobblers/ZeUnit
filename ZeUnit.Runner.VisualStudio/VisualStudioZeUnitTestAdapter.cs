@@ -45,53 +45,64 @@ public class VisualStudioZeUnitTestAdapter : ITestDiscoverer, ITestExecutor
     {
         frameworkHandle!.SendMessage(TestMessageLevel.Informational, "Running Tests");
         var sources = tests!.GroupBy(n => n.Source);
-        var executionList = new List<Task>();
-        var runner = new ZeRunner(testRunnerDiscovery.Runners());
+        var runnerList = testRunnerDiscovery.Runners();
 
         foreach (var source in sources)
         {
             var discovery = new ZeDiscovery(testRunnerDiscovery.SupportedTypes())
                 .FromAssembly(source.Key);
 
-            var classes = source.Select(n => (discovery.FirstOrDefault(z => z.Name == n.FullyQualifiedName), n))
-                .GroupBy(pair => (pair.Item1?.Class, pair.Item1?.ClassFactory));
+            var testLookup = new Dictionary<ZeTest, TestCase>();
+            var matchedZeTests = new List<ZeTest>();
 
-            foreach (var classPair in classes)
+            foreach (var testCase in source)
             {
-                var (_, factory) = classPair.Key;
-                foreach (var (zeTest, testCase) in classPair)
+                var zeTest = discovery.FirstOrDefault(z => z.Name == testCase.FullyQualifiedName);
+                if (zeTest == null)
                 {
-                    var result = new TestResult(testCase);
-                    if (zeTest == null)
+                    var missingResult = new TestResult(testCase)
                     {
-                        result.Duration = TimeSpan.Zero;
-                        result.Outcome = TestOutcome.Skipped;
-                        frameworkHandle.RecordResult(result);
-                        frameworkHandle.RecordEnd(testCase, result.Outcome);
-                        continue;
-                    }
-
-                    executionList.Add(runner.Run(zeTest, factory!).Select(pair =>
-                    {
-                        var (_, Ze) = pair;                        
-                        result.Duration = Ze.Duration;
-                        result.Outcome = Ze.Any() && Ze.All(x => x.Status == ZeStatus.Passed)
-                            ? TestOutcome.Passed
-                            : TestOutcome.Failed;
-
-                        foreach (var zeResult in Ze)
-                        {
-                            result.Messages.Add(new TestResultMessage(TestResultMessage.StandardOutCategory, zeResult.Message));
-                        }
-                        frameworkHandle.RecordResult(result);
-                        frameworkHandle.RecordEnd(testCase, result.Outcome);
-                        return Ze;
-                    }).ToTask());
+                        Duration = TimeSpan.Zero,
+                        Outcome = TestOutcome.Skipped
+                    };
+                    frameworkHandle.RecordResult(missingResult);
+                    frameworkHandle.RecordEnd(testCase, missingResult.Outcome);
+                    continue;
                 }
-            }
-        }
 
-        Task.WhenAll(executionList).Wait();
+                testLookup[zeTest] = testCase;
+                matchedZeTests.Add(zeTest);
+            }
+
+            if (matchedZeTests.Count == 0)
+            {
+                continue;
+            }
+
+            ZeDependencyScheduler.Run(matchedZeTests, runnerList).Do(pair =>
+            {
+                var (zeTest, zeFact) = pair;
+                var testCase = testLookup[zeTest];
+                var result = new TestResult(testCase)
+                {
+                    Duration = zeFact.Duration,
+                    Outcome = zeFact.State switch
+                    {
+                        ZeStatus.Passed when zeFact.Any() => TestOutcome.Passed,
+                        ZeStatus.Skipped or ZeStatus.Deferred => TestOutcome.Skipped,
+                        _ => TestOutcome.Failed
+                    }
+                };
+
+                foreach (var zeResult in zeFact)
+                {
+                    result.Messages.Add(new TestResultMessage(TestResultMessage.StandardOutCategory, zeResult.Message));
+                }
+
+                frameworkHandle.RecordResult(result);
+                frameworkHandle.RecordEnd(testCase, result.Outcome);
+            }).LastOrDefaultAsync().ToTask().GetAwaiter().GetResult();
+        }
     }
 
     public void RunTests(IEnumerable<string>? sources, IRunContext? runContext, IFrameworkHandle? frameworkHandle)

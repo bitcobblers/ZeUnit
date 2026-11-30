@@ -2,7 +2,7 @@
 
 public static class Is
 {
-    public static Fact Skipped(string message = "Skipped during execution.") => new Fact(null!).Assert(new AssertSkipped(message));
+    public static Fact Skipped(string message = "Skipped during execution.") => new Fact().Assert(new AssertSkipped(message));
 }
 
 public static class Is<TException>
@@ -39,8 +39,6 @@ public static class Is<TException>
         try
         {
             action();
-            return new Fact(null!)
-                .Assert(new AssertFailed($"Expected {errorType} but no error was thrown."));
         }
         catch (Exception ex)
         {
@@ -51,10 +49,12 @@ public static class Is<TException>
                     .Assert(new AssertPassed($"Expected error {type} was thrown."));
             }
 
-            return new Fact(null!)
+            return new Fact()
                 .Assert(new AssertFailed($"Expected {errorType} but error of type {type} was thrown."))
                 .Assert(new AssertError(ex));
-
         }
+
+        return new Fact()
+            .Assert(new AssertFailed($"Expected {errorType} but no error was thrown."));
     }
 }

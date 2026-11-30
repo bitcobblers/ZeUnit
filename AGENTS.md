@@ -23,11 +23,11 @@ Solution file: `ZeUnit.sln` (8 projects)
 | `ZeUnit/` | `net10.0` | Core framework (`ZeBuilder`, `ZeDiscovery`, `ZeGlobal`, `ZeRunner`, `Fact`/`ZeAssert`, `Assertions/`, `Binders/` + `FileLoaders/`, `Composers/`, `TestRunners/`, `Reporters/`, `CodeView/`). |
 | `ZeUnit.Autofac/` | `net10.0` | Autofac DI class composer (`AutofacModuleAttribute`, `AutofacContainerAttribute`, `AutofacContainerClassComposer`). |
 | `ZeUnit.Lamar/` | `net10.0` | Lamar DI class composer (`LamarContainerAttribute`, `LamarContainerClassComposer`). |
-| `ZeUnit.FakeItEasy/` | `net10.0` | FakeItEasy class composers (`FakesAttribute`/`FakesClassComposer`, `FakeAttribute<TAttribute, TType>`). |
+| `ZeUnit.FakeItEasy/` | `net10.0` | FakeItEasy class composers (`FakesAttribute`/`FakesClassComposer`, `FakeAttribute<TAttribute, TType>` / `FakeClassComposer<TAttribute>`). |
 | `ZeUnit.Runner.VisualStudio/` | `net10.0` | VSTest adapter, assembly `ZeUnit.TestAdapter` (`VisualStudioZeUnitTestAdapter`, `TestCaseBuilder`, `Constants`, `ZeUnit.TestAdapter.nuspec`). |
 | `ZeUnit.Story/` | `net10.0` | Handlebars.Net HTML story reporter (`StoryReporter`, `IDocumentPart`, `CompileSource`, `StringSource`, `HandalbarsPart`, `ClassHeaderPart`, `TestRowTemplatePart`). |
-| `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (58 passing tests) and standalone console runner (`Program.cs`). |
-| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phase 1 regression tests; 16 passing tests). |
+| `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (68 passing, 2 skipped) and standalone console runner (`Program.cs`). |
+| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–2 regression tests; 35 passing tests). |
 
 Docs, build config, and CI/CD:
 - `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
@@ -130,42 +130,29 @@ Docs, build config, and CI/CD:
 ## 6. Known Bugs & Unfinished Elements
 
 ### Core Execution, Lifecycle & Discovery
-- **`SingletonLifecycleFactory` unimplemented** (`ZeUnit/SingletonLifecycleFactory.cs`): `Get()` and `Dispose()` throw `NotImplementedException`, so `ReEntrySuite` cannot run.
-- **`DependsOn` execution scheduling not implemented**:
-  - `ZeDiscovery` / `ZeDependencyChainParser` now detects `IZeLifecycle<>`, `IDependsOn<>`, and `[DependsOn("method")]` cleanly, but `ZeTest.DependsOn` is never read by `ZeGlobal`, `ZeRunner`, or `VisualStudioZeUnitTestAdapter` — there is no dependency graph ordering or `ZeStatus.Deferred` handling.
-- **`SkipAttribute`, `Is.Skipped`, and status aggregation**:
-  - `AssertSkipped` (`ZeUnit/AssertPassed.cs`) sets `Status = ZeStatus.Passed` instead of `ZeStatus.Skipped`.
-  - `AssertError` (`ZeUnit/AssertError.cs`) sets `Status = ZeStatus.Failed` instead of `ZeStatus.Error`.
-  - `Fact.State` (`ZeUnit/Fact.cs`) only checks `ZeStatus.Failed`, ignoring `Skipped`, `Deferred`, and `Error`.
-  - `ZeDiscovery` only checks method-level `[Skip]` (ignoring class-level `[Skip]`, despite `AttributeTargets.Class`), and `ZeRunner` / `VisualStudioZeUnitTestAdapter` never check `ZeTest.Skipped`.
-- **`TransientLifecycleFactory` disposal** (`ZeUnit/TransientLifecycleFactory.cs`): `Dispose()` is empty and `IZeClassComposer` does not extend `IDisposable`, leaking DI containers (`AutofacContainerClassComposer`, `LamarContainerClassComposer`).
-- **`ZeSingletonContainer` / `OnlyAttribute`** (`ZeUnit/Composers/`): Global static non-thread-safe dictionary with no isolation/reset; `OnlyAttribute.Compose()` catches exceptions and stores the `Exception` object as the singleton instance.
+- `ZeSingletonContainer` (`ZeUnit/Composers/ZeSingletonContainer.cs`) is process-global static state (`Reset()` added, thread-safe `ConcurrentDictionary`), rather than isolated per `ZeBuilder` run.
 
 ### Assertions (`ZeUnit/Assertions/`)
 - Assertion coverage is minimal (no inequality, numeric/date comparisons, string matching, collection assertions, or async `ThrownAsync`).
 
-### Binders, FileLoaders & CodeView
-- `LoadFileMethodComposer` (`ZeUnit/Binders/LoadFileMethodComposer.cs`) emits placeholder key `"FileName:???"` instead of actual file names, and `LoadFileMethodComposer` / `LoadDirectoryMethodComposer` / `CoreMethodComposer` / `InlineDataMethodComposer` all have empty `Dispose(bool)` TODO stubs (`IZeMethodBinder.Dispose()` is never invoked).
+### Binders & FileLoaders
+- `LoadFileMethodComposer` (`ZeUnit/Binders/LoadFileMethodComposer.cs`) emits placeholder key `"FileName:???"` instead of actual file names, and `LoadFileMethodComposer` / `LoadDirectoryMethodComposer` / `CoreMethodComposer` / `InlineDataMethodComposer` still have empty `Dispose(bool)` TODO stubs.
 - File loaders (`StringFileLoader`, `JsonObjectFileLoader`, `DeserializeJsonLoad`) leak open `StreamReader`s.
-- `ZeDiscovery` has `// TODO: need to do away with this.` on `IndexTracker`, which is re-instantiated per method rather than shared across methods.
-- `ZeCodeSolutionProvider` (`ZeUnit/CodeView/FileIndex.cs`) throws `NullReferenceException` if no `.sln` exists in ancestor directories, recursively scans `bin/`/`obj/`/`node_modules/`/`.git/`, and leaks `PhysicalFileProvider` instances.
 
 ### Reporters & Extension Packages
 - `HtmlFileReporter` (`ZeUnit/Reporters/HtmlFileReporter.cs`) is completely commented out; `TeamCityReporter` (`ZeUnit/Reporters/TeamCityReporter.cs`) is a placeholder that does not emit TeamCity service messages.
 - **`ZeUnit.Autofac`**: `AutofacContainerClassComposer` only reads `AutofacModuleAttribute` and ignores `AutofacContainerAttribute`; `Get()` calls `container.Resolve(...)` instead of `ResolveOptional(...)`, throwing instead of falling back to subsequent composers.
 - **`ZeUnit.Lamar`**: `LamarContainerClassComposer.Get()` calls `container.GetInstance(...)` instead of `TryGetInstance(...)`, breaking multi-composer composition.
-- **`ZeUnit.FakeItEasy`**: `FakeClassComposer.cs` is commented out; `FakeAttribute<TAttribute, TType>` shares state via global static `SingletonComposer`.
 - **`ZeUnit.Story`**: `StoryReporter.OnError` throws `NotImplementedException`; `HandalbarsPart` has a typo in its class name; 6 template classes (`ClassHeaderPart`, `CompileSource`, `HandalbarsPart`, `IDocumentPart`, `StringSource`, `TestRowTemplatePart`) sit in the global namespace; `TestRowTemplatePart` uses `{{Message}}` while `StoryReporter` passes lowercase `message`.
 
 ### VSTest Adapter (`ZeUnit.Runner.VisualStudio`)
 - `VisualStudioZeUnitTestAdapter.Cancel()` is an empty stub.
-- `RunTests(IEnumerable<string>?, ...)` ignores `runContext.GetTestCaseFilter(...)`, so `dotnet test --filter` has no effect and always executes all 58 tests.
-- Ignores `zeTest.Skipped`, omits `frameworkHandle.RecordStart(testCase)`, does not populate `TestResult.ErrorMessage` / `ErrorStackTrace` on failure, and mutates/records a single `TestResult` repeatedly for multi-fact (`IEnumerable<Fact>` / `IObservable<Fact>`) methods.
+- `RunTests(IEnumerable<string>?, ...)` ignores `runContext.GetTestCaseFilter(...)`, so `dotnet test --filter` has no effect and always executes all tests.
+- Omits `frameworkHandle.RecordStart(testCase)` and does not populate `TestResult.ErrorMessage` / `ErrorStackTrace` on failure (multi-fact methods still emit one `TestResult` per `Fact` instead of aggregating).
 - `TestCaseBuilder.Build` falls back `CodeFilePath` to `test.Name` when `CodeInfo` is null.
 - `ZeUnit.TestAdapter.nuspec` hardcodes `<dependency id="ZeUnit" version="0.2.4" />` and placeholder metadata.
 
 ### Tests, Packaging, CI & Documentation
-- `ZeUnit.Tests` currently holds Phase 1 regression tests (16 tests); broader unit coverage for Phases 2–4 (binders, reporters, DI extensions, VSTest adapter) is still pending.
-- `ZeUnit.Demo/ObservableTests/ObservableTests.cs` is completely commented out (to avoid CI hangs around skipped/observable tests).
+- `ZeUnit.Tests` currently holds Phases 1–2 regression tests (35 tests); broader unit coverage for Phases 3–4 (binders, reporters, DI extensions, VSTest adapter filtering) is still pending.
 - `Directory.Packages.props` is disabled (`false`) and lists unused Roslyn analyzer packages; `qwik-docs/` vs legacy `docfx/` cleanup is incomplete.
 - `qwik-docs/`: 14 of 18 doc/case-study pages still show `<Warning title="Under Construction">`, several are stubs (`building-method-binders`, `core-reporting`, `customizing-reporting`, `functional-first`, `lamar-dependency-injection`, `returning-results`), `navigation.ts` links to missing routes (`/docs/custom-test-lifecycle/`, `/docs/tailored-reporting/`), and doc prose references unimplemented/renamed APIs (`[Singleton]`, `OrderedSuite`, `IZeDependency<>`). Legacy `docfx/` folder is unused.

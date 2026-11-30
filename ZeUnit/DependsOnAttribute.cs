@@ -15,5 +15,5 @@ public class DependsOnAttribute : Attribute
     }
 
     public string Dependency { get; }
-    public Type ClassType { get; }
+    public Type? ClassType { get; }
 }

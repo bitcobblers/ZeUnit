@@ -4,6 +4,10 @@ public class Fact : IEnumerable<ZeAssert>
 {
     private readonly List<ZeAssert> assertions = new();
 
+    public Fact()
+    {
+    }
+
     public Fact(object? actual)
     {
         Actual = actual;
@@ -13,7 +17,10 @@ public class Fact : IEnumerable<ZeAssert>
 
     public Fact(IEnumerable<ZeAssert> assertions)
     {
-        this.assertions.AddRange(assertions);
+        if (assertions != null)
+        {
+            this.assertions.AddRange(assertions);
+        }
     }
 
     public Fact(object? actual, IEnumerable<ZeAssert> assertions) : this(actual)
@@ -21,9 +28,35 @@ public class Fact : IEnumerable<ZeAssert>
         this.assertions.AddRange(assertions);
     }
 
-    public ZeStatus State => this.Aggregate(
-        ZeStatus.Passed,
-        (sum, current) => current.Status == ZeStatus.Failed ? ZeStatus.Failed : sum);
+    public ZeStatus State
+    {
+        get
+        {
+            var state = ZeStatus.Passed;
+            foreach (var current in assertions)
+            {
+                if (current.Status == ZeStatus.Error)
+                {
+                    return ZeStatus.Error;
+                }
+
+                if (current.Status == ZeStatus.Failed)
+                {
+                    state = ZeStatus.Failed;
+                }
+                else if (current.Status == ZeStatus.Deferred && state != ZeStatus.Failed)
+                {
+                    state = ZeStatus.Deferred;
+                }
+                else if (current.Status == ZeStatus.Skipped && state == ZeStatus.Passed)
+                {
+                    state = ZeStatus.Skipped;
+                }
+            }
+
+            return state;
+        }
+    }
 
     public object? Actual { get; }
 

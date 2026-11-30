@@ -4,8 +4,9 @@ using ZeUnit.Composers;
 
 namespace ZeUnit;
 
-public class ComposerClassFactory : List<IZeClassComposer>
-{ 
+public class ComposerClassFactory : List<IZeClassComposer>, IDisposable
+{
+    private int disposed; 
     public ComposerClassFactory(Type @class)
     {
         var attributes = @class.GetCustomAttributes();
@@ -58,6 +59,21 @@ public class ComposerClassFactory : List<IZeClassComposer>
 
     public object? Get(ParameterInfo arg) => this
         .Select(n => n.Get(arg.ParameterType))
-        .FirstOrDefault(n=>n != null);
+        .FirstOrDefault(n => n != null);
 
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+        foreach (var composer in this)
+        {
+            if (composer is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
+    }
 }

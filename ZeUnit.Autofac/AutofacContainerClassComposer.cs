@@ -5,7 +5,7 @@ using ZeUnit.Composers;
 
 namespace ZeUnit.Autofac;
 
-public class AutofacContainerClassComposer : IZeClassComposer
+public class AutofacContainerClassComposer : IZeClassComposer, IDisposable
 {
     private readonly IContainer container;
     private bool disposedValue;

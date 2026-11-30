@@ -2,17 +2,50 @@
 
 public class SingletonLifecycleFactory : IZeClassFactory
 {
+    private readonly TypeInfo typeInfo;
+    private readonly ComposerClassFactory zeClassComposer;
+    private readonly Lock syncRoot = new();
+    private object? instance;
+    private int disposed;
+
     public SingletonLifecycleFactory(TypeInfo typeInfo)
+        : this(typeInfo, new ComposerClassFactory(typeInfo))
     {
     }
 
-    public void Dispose()
+    public SingletonLifecycleFactory(TypeInfo typeInfo, ComposerClassFactory factory)
     {
-        throw new NotImplementedException();
+        this.typeInfo = typeInfo;
+        this.zeClassComposer = factory;
     }
 
     public object Get()
     {
-        throw new NotImplementedException();
+        if (instance != null)
+        {
+            return instance;
+        }
+
+        lock (syncRoot)
+        {
+            instance ??= TransientLifecycleFactory.CreateInstance(typeInfo, zeClassComposer);
+            return instance;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+        if (instance is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+
+        instance = null;
+        zeClassComposer.Dispose();
     }
 }

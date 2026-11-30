@@ -4,7 +4,7 @@ using ZeUnit.Composers;
 namespace ZeUnit.FakeItEasy;
 
 public class FakeAttribute<TAttribute, TType>
-     : ZeComposerAttribute<SingletonComposer<TAttribute>>
+     : ZeComposerAttribute<FakeClassComposer<TAttribute>>
     , IZeBuilderAttribute    
     where TAttribute : FakeAttribute<TAttribute, TType>
     where TType : class

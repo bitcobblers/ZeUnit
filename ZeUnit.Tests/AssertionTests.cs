@@ -46,4 +46,13 @@ public class AssertionTests
         return (bothNull.State == ZeStatus.Passed && actualNonNullExpectedNull.State == ZeStatus.Failed,
             $"bothNull={bothNull.State}, nonNullVsNull={actualNonNullExpectedNull.State}");
     }
+
+    public Fact IsThrownFailsWhenNoExceptionIsThrown()
+    {
+        var fact = Is<Exception>.Thrown(() => { });
+        var first = fact.FirstOrDefault();
+
+        return (fact.State == ZeStatus.Failed && first is AssertFailed,
+            $"Expected Failed when no exception was thrown, got {fact.State}: {first?.Message}");
+    }
 }

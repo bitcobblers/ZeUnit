@@ -12,7 +12,7 @@ public abstract class OnlyAttribute<TType, TAttribute>
     , IZeBuilderAttribute
     where TAttribute : OnlyAttribute<TType, TAttribute>
 {
-    public Type Type => typeof(TType);
+    public virtual Type Type => typeof(TType);
 
     public object Build() => Compose()!;
 
@@ -26,17 +26,10 @@ public class OnlyAttribute : OnlyAttribute<object, OnlyAttribute>, IZeBuilderAtt
         this.Type = @class;     
     }
 
-    public Type Type { get; }
+    public override Type Type { get; }
 
     protected override object Compose()
     {
-        try
-        {
-            return System.Activator.CreateInstance(Type)!;
-        }
-        catch (Exception ex)
-        {
-            return ex;
-        }
+        return System.Activator.CreateInstance(Type)!;
     }
 }

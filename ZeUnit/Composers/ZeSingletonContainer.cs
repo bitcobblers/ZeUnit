@@ -1,6 +1,10 @@
-﻿namespace ZeUnit.Composers;
+﻿using System.Collections.Concurrent;
+
+namespace ZeUnit.Composers;
 
 public static class ZeSingletonContainer
 {
-    public static Dictionary<Type, object> State { get; set; } = new Dictionary<Type, object>();
+    public static ConcurrentDictionary<Type, object> State { get; } = new();
+
+    public static void Reset() => State.Clear();
 }

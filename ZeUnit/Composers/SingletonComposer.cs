@@ -8,18 +8,14 @@ public class SingletonComposer<TAttribute> : ZeClassComposer<TAttribute>
     public SingletonComposer(ZeComposerAttribute[] attributes)
        : base(attributes)
     {
-        var toAdd = this.Attributes
-           .Where(a => !ZeSingletonContainer.State.ContainsKey(a.Type))
-           .Select(a => (a.Type, a.Build()));
-
-        foreach (var (key, value) in toAdd)
+        foreach (var attr in this.Attributes)
         {
-            ZeSingletonContainer.State.Add(key, value);
+            ZeSingletonContainer.State.GetOrAdd(attr.Type, _ => attr.Build());
         }
     }
 
     public override object? Get(Type args)
-       => ZeSingletonContainer.State.ContainsKey(args)
-           ? ZeSingletonContainer.State[args]
+       => ZeSingletonContainer.State.TryGetValue(args, out var value)
+           ? value
            : default;
 }
