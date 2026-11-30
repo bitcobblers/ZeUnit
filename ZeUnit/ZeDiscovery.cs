@@ -11,23 +11,22 @@ public class ZeDependencyChainParser
     {
         var dependsOnAttributes = type.GetCustomAttributes()
                 .Where(n => n.GetType().IsAssignableTo(typeof(DependsOnAttribute)))
-                .Select(n => (DependsOnAttribute)n)
-                .Select(n => n.ClassType);
+                .Select(n => ((DependsOnAttribute)n).ClassType)
+                .Where(t => t != null)
+                .Select(t => t!);
 
         var dependsOnMethodAttributes = method.GetCustomAttributes()
             .Where(n => n.GetType().IsAssignableTo(typeof(DependsOnAttribute)))
             .Select(n => (DependsOnAttribute)n)
-            .Select(n => n.ClassType.FullName + ":" + n.Dependency);
+            .Select(n => (n.ClassType ?? type).FullName + ":" + n.Dependency);
 
         return type.GetInterfaces()
-            .Where(n => n.IsAssignableFrom(typeof(IDependsOn<>)))
+            .Where(n => n.IsGenericType && n.GetGenericTypeDefinition() == typeof(IDependsOn<>))
             .Select(n => n.GenericTypeArguments[0])
-            
             .Concat(dependsOnAttributes)
             .Select(n => n.FullName!)
-            
             .Concat(dependsOnMethodAttributes)
-            .ToArray() ?? Array.Empty<string>();
+            .ToArray();
     }
 }
 
@@ -93,12 +92,12 @@ public class ZeDiscovery : IEnumerable<ZeTest>
             try
             {
                 var lifecycle = classType.GetInterfaces()
-                    .Where(n => n.IsAssignableFrom(typeof(IZeLifecycle<>)))
+                    .Where(n => n.IsGenericType && n.GetGenericTypeDefinition() == typeof(IZeLifecycle<>))
                     .Select(n => n.GenericTypeArguments[0])
                     .FirstOrDefault();
 
                 var factory = lifecycle != null
-                    ? (IZeClassFactory)Activator.CreateInstance(lifecycle)!
+                    ? CreateLifecycleFactory(lifecycle, classType)
                     : new TransientLifecycleFactory(classType, new ComposerClassFactory(classType));
 
                 var dependsOn = _parser.Parse(classType, method);
@@ -138,6 +137,30 @@ public class ZeDiscovery : IEnumerable<ZeTest>
         }
 
         return this;
+    }
+
+    private static IZeClassFactory CreateLifecycleFactory(Type lifecycle, TypeInfo classType)
+    {
+        var typeAndComposerCtor = lifecycle.GetConstructor([typeof(TypeInfo), typeof(ComposerClassFactory)]);
+        if (typeAndComposerCtor != null)
+        {
+            return (IZeClassFactory)typeAndComposerCtor.Invoke([classType, new ComposerClassFactory(classType)]);
+        }
+
+        var typeOnlyCtor = lifecycle.GetConstructor([typeof(TypeInfo)]);
+        if (typeOnlyCtor != null)
+        {
+            return (IZeClassFactory)typeOnlyCtor.Invoke([classType]);
+        }
+
+        var emptyCtor = lifecycle.GetConstructor(Type.EmptyTypes);
+        if (emptyCtor != null)
+        {
+            return (IZeClassFactory)emptyCtor.Invoke(null);
+        }
+
+        throw new InvalidOperationException(
+            $"Lifecycle factory '{lifecycle.FullName}' must define a constructor taking (TypeInfo, ComposerClassFactory), (TypeInfo), or no parameters.");
     }
 
     public IEnumerator<ZeTest> GetEnumerator() => tests

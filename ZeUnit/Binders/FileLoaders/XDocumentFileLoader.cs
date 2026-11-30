@@ -8,6 +8,7 @@ public class XDocumentFileLoader : ZeTypeFileLoader<XDocument>
 {
     public override object Load(Type type, FileInfo file)
     {
-        return XDocument.Load(file.OpenText().ReadToEnd());
+        using var stream = file.OpenRead();
+        return XDocument.Load(stream);
     }
 }

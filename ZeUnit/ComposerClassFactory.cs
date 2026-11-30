@@ -42,7 +42,7 @@ public class ComposerClassFactory : List<IZeClassComposer>
                 continue;
             }
 
-            if (args.Length == 1 && typeof(ZeBinderAttribute) == args.First().ParameterType)
+            if (args.Length == 1 && typeof(ZeComposerAttribute).IsAssignableFrom(args.First().ParameterType))
             {
                 foreach (var attribute in group)
                 {
@@ -52,7 +52,7 @@ public class ComposerClassFactory : List<IZeClassComposer>
                 continue;
             }
 
-            throw new ArgumentException("Could not create activator, constructor must be empty, take a single ZeActivatorAttribute or a IEnumerable<ZeActivationAttribute> to be valid.");
+            throw new ArgumentException("Could not create activator, constructor must be empty, take a single ZeComposerAttribute or an IEnumerable<ZeComposerAttribute> to be valid.");
         }
     }
 

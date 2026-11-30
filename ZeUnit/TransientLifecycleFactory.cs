@@ -67,11 +67,6 @@ public class TransientLifecycleFactory : IZeClassFactory
                     return constuctor.ConstructorInfo.Invoke(null);                    
                 }
 
-                if (constuctor.Args.Length == 1 && typeof(IEnumerable).IsAssignableFrom(values.First().GetType()))
-                {
-                    return constuctor.ConstructorInfo.Invoke(new[] { values.ToArray() });                    
-                }
-
                 return constuctor.ConstructorInfo.Invoke(values.ToArray());           
             }
         }

@@ -16,6 +16,11 @@ public class Fact : IEnumerable<ZeAssert>
         this.assertions.AddRange(assertions);
     }
 
+    public Fact(object? actual, IEnumerable<ZeAssert> assertions) : this(actual)
+    {
+        this.assertions.AddRange(assertions);
+    }
+
     public ZeStatus State => this.Aggregate(
         ZeStatus.Passed,
         (sum, current) => current.Status == ZeStatus.Failed ? ZeStatus.Failed : sum);
@@ -42,6 +47,8 @@ public class Fact : IEnumerable<ZeAssert>
 public class Fact<TType> : Fact
 {
     public Fact(TType actual) : base(actual) { }
+
+    public Fact(TType actual, IEnumerable<ZeAssert> assertions) : base(actual, assertions) { }
 
     public TType Value => (TType)Actual!;
 }
