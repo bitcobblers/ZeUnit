@@ -57,4 +57,32 @@ public static class Is<TException>
         return new Fact()
             .Assert(new AssertFailed($"Expected {errorType} but no error was thrown."));
     }
+
+    public static Task<Fact> ThrownAsync<TResult>(Func<Task<TResult>> action)
+        => ThrownAsync(async () => { _ = await action(); });
+
+    public static async Task<Fact> ThrownAsync(Func<Task> action)
+    {
+        var errorType = typeof(TException);
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            var type = ex.GetType();
+            if (type.IsAssignableTo(errorType))
+            {
+                return new Fact(ex)
+                    .Assert(new AssertPassed($"Expected error {type} was thrown."));
+            }
+
+            return new Fact()
+                .Assert(new AssertFailed($"Expected {errorType} but error of type {type} was thrown."))
+                .Assert(new AssertError(ex));
+        }
+
+        return new Fact()
+            .Assert(new AssertFailed($"Expected {errorType} but no error was thrown."));
+    }
 }

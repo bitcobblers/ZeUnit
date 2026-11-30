@@ -5,6 +5,7 @@ public class StringFileLoader : ZeTypeFileLoader<string>
 {
     public override object Load(Type type, FileInfo file)
     {
-        return file.OpenText().ReadToEnd();
+        using var reader = file.OpenText();
+        return reader.ReadToEnd();
     }
 }

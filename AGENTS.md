@@ -25,9 +25,9 @@ Solution file: `ZeUnit.sln` (8 projects)
 | `ZeUnit.Lamar/` | `net10.0` | Lamar DI class composer (`LamarContainerAttribute`, `LamarContainerClassComposer`). |
 | `ZeUnit.FakeItEasy/` | `net10.0` | FakeItEasy class composers (`FakesAttribute`/`FakesClassComposer`, `FakeAttribute<TAttribute, TType>` / `FakeClassComposer<TAttribute>`). |
 | `ZeUnit.Runner.VisualStudio/` | `net10.0` | VSTest adapter, assembly `ZeUnit.TestAdapter` (`VisualStudioZeUnitTestAdapter`, `TestCaseBuilder`, `Constants`, `ZeUnit.TestAdapter.nuspec`). |
-| `ZeUnit.Story/` | `net10.0` | Handlebars.Net HTML story reporter (`StoryReporter`, `IDocumentPart`, `CompileSource`, `StringSource`, `HandalbarsPart`, `ClassHeaderPart`, `TestRowTemplatePart`). |
+| `ZeUnit.Story/` | `net10.0` | Handlebars.Net HTML story reporter (`StoryReporter`, `IDocumentPart`, `CompileSource`, `StringSource`, `HandlebarsPart`, `ClassHeaderPart`, `TestRowTemplatePart`). |
 | `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (68 passing, 2 skipped) and standalone console runner (`Program.cs`). |
-| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–2 regression tests; 35 passing tests). |
+| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–3 regression tests; 46 passing tests). |
 
 Docs, build config, and CI/CD:
 - `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
@@ -132,19 +132,6 @@ Docs, build config, and CI/CD:
 ### Core Execution, Lifecycle & Discovery
 - `ZeSingletonContainer` (`ZeUnit/Composers/ZeSingletonContainer.cs`) is process-global static state (`Reset()` added, thread-safe `ConcurrentDictionary`), rather than isolated per `ZeBuilder` run.
 
-### Assertions (`ZeUnit/Assertions/`)
-- Assertion coverage is minimal (no inequality, numeric/date comparisons, string matching, collection assertions, or async `ThrownAsync`).
-
-### Binders & FileLoaders
-- `LoadFileMethodComposer` (`ZeUnit/Binders/LoadFileMethodComposer.cs`) emits placeholder key `"FileName:???"` instead of actual file names, and `LoadFileMethodComposer` / `LoadDirectoryMethodComposer` / `CoreMethodComposer` / `InlineDataMethodComposer` still have empty `Dispose(bool)` TODO stubs.
-- File loaders (`StringFileLoader`, `JsonObjectFileLoader`, `DeserializeJsonLoad`) leak open `StreamReader`s.
-
-### Reporters & Extension Packages
-- `HtmlFileReporter` (`ZeUnit/Reporters/HtmlFileReporter.cs`) is completely commented out; `TeamCityReporter` (`ZeUnit/Reporters/TeamCityReporter.cs`) is a placeholder that does not emit TeamCity service messages.
-- **`ZeUnit.Autofac`**: `AutofacContainerClassComposer` only reads `AutofacModuleAttribute` and ignores `AutofacContainerAttribute`; `Get()` calls `container.Resolve(...)` instead of `ResolveOptional(...)`, throwing instead of falling back to subsequent composers.
-- **`ZeUnit.Lamar`**: `LamarContainerClassComposer.Get()` calls `container.GetInstance(...)` instead of `TryGetInstance(...)`, breaking multi-composer composition.
-- **`ZeUnit.Story`**: `StoryReporter.OnError` throws `NotImplementedException`; `HandalbarsPart` has a typo in its class name; 6 template classes (`ClassHeaderPart`, `CompileSource`, `HandalbarsPart`, `IDocumentPart`, `StringSource`, `TestRowTemplatePart`) sit in the global namespace; `TestRowTemplatePart` uses `{{Message}}` while `StoryReporter` passes lowercase `message`.
-
 ### VSTest Adapter (`ZeUnit.Runner.VisualStudio`)
 - `VisualStudioZeUnitTestAdapter.Cancel()` is an empty stub.
 - `RunTests(IEnumerable<string>?, ...)` ignores `runContext.GetTestCaseFilter(...)`, so `dotnet test --filter` has no effect and always executes all tests.
@@ -153,6 +140,6 @@ Docs, build config, and CI/CD:
 - `ZeUnit.TestAdapter.nuspec` hardcodes `<dependency id="ZeUnit" version="0.2.4" />` and placeholder metadata.
 
 ### Tests, Packaging, CI & Documentation
-- `ZeUnit.Tests` currently holds Phases 1–2 regression tests (35 tests); broader unit coverage for Phases 3–4 (binders, reporters, DI extensions, VSTest adapter filtering) is still pending.
+- `ZeUnit.Tests` currently holds Phases 1–3 regression tests (46 tests); Phase 4 VSTest adapter filtering/lifecycle tests are still pending.
 - `Directory.Packages.props` is disabled (`false`) and lists unused Roslyn analyzer packages; `qwik-docs/` vs legacy `docfx/` cleanup is incomplete.
 - `qwik-docs/`: 14 of 18 doc/case-study pages still show `<Warning title="Under Construction">`, several are stubs (`building-method-binders`, `core-reporting`, `customizing-reporting`, `functional-first`, `lamar-dependency-injection`, `returning-results`), `navigation.ts` links to missing routes (`/docs/custom-test-lifecycle/`, `/docs/tailored-reporting/`), and doc prose references unimplemented/renamed APIs (`[Singleton]`, `OrderedSuite`, `IZeDependency<>`). Legacy `docfx/` folder is unused.

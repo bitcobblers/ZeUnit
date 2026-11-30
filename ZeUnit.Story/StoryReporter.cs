@@ -7,10 +7,11 @@ public class StoryReporter : IZeReporter
 {
     private readonly string fileName;
     private readonly List<(ZeTest, Fact)> tests = new();
+    private readonly List<Exception> errors = new();
 
     public StoryReporter(string fileName = "story.html")
     {
-        this.fileName = fileName;            
+        this.fileName = fileName;
     }
 
     public void OnNext((ZeTest, Fact) value)
@@ -21,7 +22,7 @@ public class StoryReporter : IZeReporter
     public void OnCompleted()
     {
         var report = new StringBuilder();
-        
+
         report.AppendLine("<html>");
         report.AppendLine("<head>");
         report.AppendLine("<title>ZeUnit - Test Run</title>");
@@ -32,20 +33,41 @@ public class StoryReporter : IZeReporter
         var headerTemplate = new ClassHeaderPart();
         var testTemplate = new TestRowTemplatePart();
 
-        // build the js and Css content,
         foreach (var group in tests.GroupBy(n => n.Item1.Class, n => n))
         {
-            report.Append(headerTemplate.ToHtml(new { name = group.Key!.FullName }));
+            report.Append(headerTemplate.ToHtml(new { name = group.Key?.FullName ?? "Unknown" }));
             foreach (var item in group)
             {
-                report.Append(testTemplate.ToHtml(new {
-                    name = item.Item1.Method!.Name,
-                    status = item.Item2.State == ZeStatus.Passed ? "success" : "danger",
+                var statusClass = item.Item2.State switch
+                {
+                    ZeStatus.Passed => "success",
+                    ZeStatus.Skipped or ZeStatus.Deferred => "warning",
+                    _ => "danger"
+                };
+
+                report.Append(testTemplate.ToHtml(new
+                {
+                    name = item.Item1.Method?.Name ?? item.Item1.Name,
+                    status = statusClass,
                     messages = item.Item2.Select(m => new { message = m.Message }).ToArray()
                 }));
             }
-            
-        }            
+        }
+
+        if (errors.Count > 0)
+        {
+            report.Append(headerTemplate.ToHtml(new { name = "Execution Errors" }));
+            foreach (var error in errors)
+            {
+                report.Append(testTemplate.ToHtml(new
+                {
+                    name = error.GetType().Name,
+                    status = "danger",
+                    messages = new[] { new { message = error.Message } }
+                }));
+            }
+        }
+
         report.AppendLine("  </body>");
         report.AppendLine("</html>");
 
@@ -59,6 +81,7 @@ public class StoryReporter : IZeReporter
 
     public void OnError(Exception error)
     {
-        throw new NotImplementedException();
-    }   
+        errors.Add(error);
+        OnCompleted();
+    }
 }

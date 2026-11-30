@@ -1,4 +1,6 @@
-﻿public class TestRowTemplatePart : HandalbarsPart
+﻿namespace ZeUnit.Story;
+
+public class TestRowTemplatePart : HandlebarsPart
 {
     public TestRowTemplatePart()
     {
@@ -9,7 +11,7 @@
 <table class='table'>
 {{#messages}}
     <tr>    
-        <td>{{Message}}</td>
+        <td>{{message}}</td>
     </tr>
 {{/messages}}
 </table>
