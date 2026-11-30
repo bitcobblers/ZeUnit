@@ -7,7 +7,7 @@ namespace ZeUnit.Lamar;
 
 
 
-public class LamarContainerClassComposer : IZeClassComposer
+public class LamarContainerClassComposer : IZeClassComposer, IDisposable
 {
     private readonly Container container;
     private bool disposedValue;
@@ -26,7 +26,7 @@ public class LamarContainerClassComposer : IZeClassComposer
 
     public object? Get(Type @class)
     {
-        return  this.container.GetInstance(@class);
+        return this.container.TryGetInstance(@class);
     }
 
     protected virtual void Dispose(bool disposing)

@@ -8,6 +8,7 @@ public class JsonObjectFileLoader : ZeTypeFileLoader<JsonObject>
 {
     public override object Load(Type type, FileInfo file)
     {
-        return JsonNode.Parse(file.OpenText()?.ReadToEnd() ?? "{}")!;
+        using var reader = file.OpenText();
+        return JsonNode.Parse(reader.ReadToEnd() ?? "{}")!;
     }
 }

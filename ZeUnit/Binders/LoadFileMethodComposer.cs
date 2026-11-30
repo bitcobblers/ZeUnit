@@ -28,7 +28,11 @@ public class LoadFileMethodComposer : IZeMethodBinder
         var parameters = method.GetParameters()
             .Select(n => n.ParameterType);
 
-        yield return new("FileName:???", attribute.FileNames
+        var key = attribute.FileNames.Length > 0
+            ? string.Join(",", attribute.FileNames.Select(Path.GetFileName))
+            : "File";
+
+        yield return new(key, attribute.FileNames
             .Select(f => new FileInfo(f))
             .Zip(parameters)
             .Select(pair =>
@@ -43,13 +47,6 @@ public class LoadFileMethodComposer : IZeMethodBinder
     {
         if (!disposedValue)
         {
-            if (disposing)
-            {
-                // TODO: dispose managed state (managed objects)
-            }
-
-            // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-            // TODO: set large fields to null
             disposedValue = true;
         }
     }

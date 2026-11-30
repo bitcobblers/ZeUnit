@@ -1,26 +1,21 @@
-﻿using FakeItEasy;
-using ZeUnit.Composers;
+﻿using ZeUnit.Composers;
 
 namespace ZeUnit.FakeItEasy;
 
-//public class FakeClassComposer<TType, TAttribute> 
-//    : ZeClassComposer<TAttribute>   
-//    where TType : class
-//    where TAttribute : FakeAttribute<TAttribute, TType>
-//{ 
-//    public FakeClassComposer(ZeComposerAttribute attributes) 
-//        : base(attributes)
-//    {        
-//    }
+public class FakeClassComposer<TAttribute> : ZeClassComposer<TAttribute>
+    where TAttribute : ZeComposerAttribute, IZeBuilderAttribute
+{
+    private readonly Dictionary<Type, object> fakes = new();
 
-//    public override object? Get(Type args)
-//    {
-//        var composer = this.Attributes.First(n => n.Activator == typeof(TType));
-//        var genericType = args.GetGenericArguments().FirstOrDefault();
-//        if (genericType != null && genericType == typeof(TType))
-//        {
-//            return composer?.Create();
-//        }
-//        return default;
-//    }
-//}
+    public FakeClassComposer(ZeComposerAttribute[] attributes)
+        : base(attributes)
+    {
+        foreach (var attr in this.Attributes)
+        {
+            fakes[attr.Type] = attr.Build();
+        }
+    }
+
+    public override object? Get(Type args)
+        => fakes.TryGetValue(args, out var value) ? value : default;
+}

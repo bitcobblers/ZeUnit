@@ -10,7 +10,8 @@ public class DeserializeJsonLoad : IZeFileLoader
 
     public object Load(Type type, FileInfo file)
     {
-        var text = file.OpenText().ReadToEnd();
+        using var reader = file.OpenText();
+        var text = reader.ReadToEnd();
         return JsonSerializer.Deserialize(text, type, new JsonSerializerOptions())!;
     }
 }

@@ -16,7 +16,7 @@ public class ConsoleReporter : IZeReporter
             Console.WriteLine($" -- {assertion}");
         }
 
-        if (result.State == ZeStatus.Failed)
+        if (result.State is ZeStatus.Failed or ZeStatus.Error)
         {
             error++;
         }

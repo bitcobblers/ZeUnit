@@ -6,7 +6,7 @@ public class AssertError : ZeAssert
     {
         Ex = ex;
         this.Message = ex.Message;
-        this.Status = ZeStatus.Failed;
+        this.Status = ZeStatus.Error;
     }
 
     public Exception Ex { get; }    

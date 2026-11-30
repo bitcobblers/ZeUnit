@@ -14,7 +14,12 @@ public class ZeRunner
 
     public IObservable<(ZeTest, Fact)> Run(ZeTest test, IZeClassFactory factory)
     {
-        // foreach (var arguments in test.MethdoActivator.Get(test.Method))
+        if (test.Skipped)
+        {
+            var skipped = new Fact()
+                .Assert(new AssertSkipped(test.SkipReason ?? "Skipped with Attribute"));
+            return Observable.Return((test, skipped));
+        }
 
         var startTime = DateTime.Now;
         try

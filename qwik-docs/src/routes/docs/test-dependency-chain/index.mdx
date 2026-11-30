@@ -1,26 +1,61 @@
-import Warning from '~/components/template/warning'
+---
+slug: test-dependency-chain
+---
+import Notes from '~/components/template/notes'
 
-# Test Dependency Chain
+# Test Dependency Chains
 
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
+Integration and workflow tests sometimes require one suite or setup step to finish before another begins. ZeUnit models execution dependencies declaratively and schedules them via `ZeDependencyScheduler`.
 
-## Functional Approach to Tests
+## Class-Level Dependencies
 
-Developers familiar with existing testing frameworks like XUnit and NUnit will notice some key differences:
+Declare that a suite must wait for every test in another suite using `[DependsOn(typeof(UpstreamSuite))]` or `IDependsOn<UpstreamSuite>`:
 
- - The familiar `Assert` has been replaced by `new Fact()` or a collection of `Shouldly` style assertion helpers
- - Test methods return `Fact` in the case of single synchronous test result and `Task<Fact>` when the single result is asynchronous
+```csharp
+[Only(typeof(SeededState))]
+public class DatabaseSeedSuite(SeededState state)
+{
+    public Fact SeedsUsers()
+    {
+        state.Seed("alice");
+        return state.Users.HasItem("alice");
+    }
+}
 
-ZeUnit borrows a lot from functional programming, and requires that functions return results. In our case the `Fact` object which can have 0 or more assertions like `Equal` or `Type` in the code example above.   Labeling the test function with a resulting type as defined in the table below allows you to define the execution timeline of your test(s) and how the `Fact` object(s) is/are being returned.
+[DependsOn(typeof(DatabaseSeedSuite))]
+[Only(typeof(SeededState))]
+public class UserQuerySuite(SeededState state)
+{
+    public Fact FindsSeededUser() =>
+        state.Users.HasItem("alice");
+}
+```
 
-|  Test Results   | **One**          |  **Many**               |
-| --------------- | ---------------- | ----------------------- |
-| **Now**         | `Fact`       | `IEnumerable<Fact>` |
-| **Later**       | `Task<Fact>` | `IObservable<Fact>` |
+## Method-Level Dependencies
 
+Within a suite (typically paired with `ReEntrySuite` so state persists across methods), use `[DependsOn("MethodName")]` to order methods explicitly:
 
-***
+```csharp
+public class CheckoutWorkflowSuite : ReEntrySuite
+{
+    private string? _orderId;
 
-Next Section: [Reporting](/docs/core-reporting/)
+    public Fact CreateOrder()
+    {
+        _orderId = "ORD-1001";
+        return _orderId.IsNotNull();
+    }
+
+    [DependsOn(nameof(CreateOrder))]
+    public Fact CapturePayment() =>
+        _orderId.Is("ORD-1001");
+}
+```
+
+## DAG Validation & Cycle Detection
+
+`ZeDependencyChainParser` inspects dependencies during `ZeDiscovery`, and `ZeDependencyScheduler` executes unlocked tests concurrently while waiting for prerequisites to finish before dispatching dependents. Missing targets or dependency cycles emit clear `ZeTestException` errors instead of hanging indefinitely.
+
+<Notes title="Shared State Scope">
+Use `[Only(typeof(T))]` (`OnlyAttribute<TType, TAttribute>`) when state must cross suites, or inherit `ReEntrySuite` when state only needs to be shared among methods in the same suite.
+</Notes>

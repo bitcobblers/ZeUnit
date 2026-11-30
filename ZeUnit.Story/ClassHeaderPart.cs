@@ -1,4 +1,6 @@
-﻿public class ClassHeaderPart : HandalbarsPart
+﻿namespace ZeUnit.Story;
+
+public class ClassHeaderPart : HandlebarsPart
 {
     public ClassHeaderPart()
     {

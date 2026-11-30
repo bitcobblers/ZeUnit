@@ -4,6 +4,10 @@ public class Fact : IEnumerable<ZeAssert>
 {
     private readonly List<ZeAssert> assertions = new();
 
+    public Fact()
+    {
+    }
+
     public Fact(object? actual)
     {
         Actual = actual;
@@ -13,12 +17,46 @@ public class Fact : IEnumerable<ZeAssert>
 
     public Fact(IEnumerable<ZeAssert> assertions)
     {
+        if (assertions != null)
+        {
+            this.assertions.AddRange(assertions);
+        }
+    }
+
+    public Fact(object? actual, IEnumerable<ZeAssert> assertions) : this(actual)
+    {
         this.assertions.AddRange(assertions);
     }
 
-    public ZeStatus State => this.Aggregate(
-        ZeStatus.Passed,
-        (sum, current) => current.Status == ZeStatus.Failed ? ZeStatus.Failed : sum);
+    public ZeStatus State
+    {
+        get
+        {
+            var state = ZeStatus.Passed;
+            foreach (var current in assertions)
+            {
+                if (current.Status == ZeStatus.Error)
+                {
+                    return ZeStatus.Error;
+                }
+
+                if (current.Status == ZeStatus.Failed)
+                {
+                    state = ZeStatus.Failed;
+                }
+                else if (current.Status == ZeStatus.Deferred && state != ZeStatus.Failed)
+                {
+                    state = ZeStatus.Deferred;
+                }
+                else if (current.Status == ZeStatus.Skipped && state == ZeStatus.Passed)
+                {
+                    state = ZeStatus.Skipped;
+                }
+            }
+
+            return state;
+        }
+    }
 
     public object? Actual { get; }
 
@@ -42,6 +80,8 @@ public class Fact : IEnumerable<ZeAssert>
 public class Fact<TType> : Fact
 {
     public Fact(TType actual) : base(actual) { }
+
+    public Fact(TType actual, IEnumerable<ZeAssert> assertions) : base(actual, assertions) { }
 
     public TType Value => (TType)Actual!;
 }

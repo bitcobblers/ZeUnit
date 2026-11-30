@@ -73,23 +73,21 @@ The other added value in using the assertion library, over the shorthand `bool` 
 
 The `TheKitchenSinkSuite` class really showcases the power of ZeUnit to create many tests with very few lines of code.  Out of the gate, there are two attributes that define the attributes which are used for class composition to fill the test class dependencies.
 
-- The `Singleton` attribute creates a single instance of a value to be shared by all the tests that inject the value.  More on this shortly.
-- The `LamarContainer` attribute creates a DI container and registers the `CalculatorRegistry` to the container allowing the `ICalculator` to be injected into the class.
+- The `[Only(typeof(SingletonCounter))]` attribute registers a shared singleton instance for all tests that inject that type. You can also subclass `OnlyAttribute<TType, TAttribute>` to build strongly-typed singletons.
+- The `[LamarContainer(typeof(CalculatorRegistry))]` attribute creates a Lamar DI container from `CalculatorRegistry`, allowing `ICalculator` to be injected into the class constructor.
 
 <Notes title="Class Composition">
-These attributes are just a taste of what can be done before the test is executed by creating domain specific attributes unique to your project by overriding the `ZeClassComposer` and `ZeComposerAttribute` classes.  See more [Class Composers](/docs/core-class-composers/) or [Custom Class Composers](/docs/building-class-composers/).
+These attributes are just a taste of what can be done before a test executes by building custom attributes inheriting from `ZeComposerAttribute<TComposer>` and implementing `IZeClassComposer`. See [Class Composers](/docs/core-class-composers/) or [Building Class Composers](/docs/building-class-composers/).
 </Notes>
 
 ```csharp
-[Singleton(typeof(SingletonCounter))]
+[Only(typeof(SingletonCounter))]
 [LamarContainer(typeof(CalculatorRegistry))]
 public class TheKitchenSinkSuite(ICalculator calculator, SingletonCounter counter)
 {
-
-    [InlineData(null, 0)]
-    [InlineData(new[] { 1d }, 1)]
-    [InlineData(new[] { 1d, 2d }, 3)]
-    [InlineData(new[] { 1d, 2d, 3d, 4d }, 10)]
+    [InlineData(new[] { 1d }, 1d)]
+    [InlineData(new[] { 1d, 2d }, 3d)]
+    [InlineData(new[] { 1d, 2d, 3d, 4d }, 10d)]
     public Fact AdditionHarness(double[] values, double expected)
     {            
         var actual = calculator.Apply<AddOperation>(values);
@@ -98,23 +96,17 @@ public class TheKitchenSinkSuite(ICalculator calculator, SingletonCounter counte
     }    
 }
 ```
-The `InlineData` is a familiar tool of existing unit testing frameworks, but just like the `ZeClassComposer` customizations, ZeUnit focuses on making custom method bindings easy to create.  More on this in the [Method Bindings](/docs/core-method-binders/) section.
+`InlineData` is a familiar tool from existing unit testing frameworks, and ZeUnit makes custom method bindings just as easy to create via `ZeBinderAttribute<TBinder>`. More on this in the [Method Binders](/docs/core-method-binders/) section.
 
-Back to the single instance of `SingletonCounter` which might seem out of place in a test suite that is transient.  However, when building a testing framework on top of reactive IObservable classes, being able to build out dependency chains for that behavior becomes pretty trivial.  For the purists this is a unit test code smell, but as ZeUnit scales to larger integration and end-to-end tests, the ability to share state between tests that can follow each other becomes a powerful tool.
+Back to the single instance of `SingletonCounter`, which might seem out of place in a transient test suite. However, because ZeUnit schedules tests atop reactive `IObservable` streams, declaring dependency chains between suites and methods is built in. While unit-test purists avoid shared state, as ZeUnit scales to integration and end-to-end tests, ordered state progression becomes a powerful tool.
 
-<Warning title="Prototype">
-The features around `DependsOn` are not currently implemented in the current version of ZeUnit.  They are planned for a future release.
-</Warning>
-
-- `[DependsOn("AddOneMoreFirst")]` is doing some interesting work, allowing us to define that some tests in the suite have to run before others by creating a dependency
-- `[DependsOn(typeof(TheKitchenSinkSuite))]` is a way to define that `NextKitchenSinkSuite` depends on `TheKitchenSinkSuite` to be run first 
-
+- `[DependsOn("AddOneMoreFirst")]` declares that a test method must wait until `AddOneMoreFirst` completes before executing.
+- `[DependsOn(typeof(TheKitchenSinkSuite))]` (or `IDependsOn<TheKitchenSinkSuite>`) ensures all tests in `TheKitchenSinkSuite` finish before `NextKitchenSinkSuite` begins.
 
 ```csharp
-
 [DependsOn(typeof(TheKitchenSinkSuite))]
-[Singleton(typeof(SingletonCounter))]
-public class NextKitchenSinkSuite(SingletonCounter counter)
+[Only(typeof(SingletonCounter))]
+public class NextKitchenSinkSuite(SingletonCounter counter) : ReEntrySuite
 {
     public Fact AddOneMoreFirst()
     {            
@@ -125,18 +117,16 @@ public class NextKitchenSinkSuite(SingletonCounter counter)
     [DependsOn("AddOneMoreFirst")]
     public Fact CheckTotalValue()
     {                    
-        return counter.Value() == 5;
+        return counter.Value.Is(4);
     }    
 }
 ```
 
 ### Understanding The Lifecycle 
 
-The outcome here is that `TheKitchenSinkSuite` is run first, allowing each of the `InlineData` method bindings to execute the `AdditionHarness` method.  This keeps incrementing the `SingletonCounter`, which is always the same despite `TheKitchenSinkSuite` being transient for each instance of the method binding.
+In the example above, `TheKitchenSinkSuite` uses the default `TransientSuite` lifecycle, running each `InlineData` binding on a fresh class instance while incrementing the shared `SingletonCounter`.
 
-Once all of the tests in `TheKitchenSinkSuite`, the dependency defined on `NextKitchenSinkSuite` with the `IZeDependency<TheKitchenSinkSuite>` interface, are satisfied, ZeUnit will pick up the Facts.  The lifecycle of this class, however, is modified by inheritance from the `OrderedSuite<NextKitchenSinkOrder>`, which defers figuring out method fact dependencies as a `SuiteOrder` class.
-
-The `SuiteOrder` override method behind the scenes wraps around some `IObservable` magic allowing tests to shake out dependencies as they complete.  The sudo code definition in the none functional example above would require that the Fact `AddOneMoreFirst` is run before `CheckTotalValue` is run.  This makes the Counter value 5 and the final test pass.
+Once every test in `TheKitchenSinkSuite` completes, `ZeDependencyScheduler` unblocks `NextKitchenSinkSuite`. By inheriting `ReEntrySuite` (`IZeLifecycle<SingletonLifecycleFactory>`), `NextKitchenSinkSuite` reuses a single suite instance across its methods, and `[DependsOn("AddOneMoreFirst")]` guarantees `AddOneMoreFirst` runs before `CheckTotalValue` asserts the final counter value.
 
 ---
 

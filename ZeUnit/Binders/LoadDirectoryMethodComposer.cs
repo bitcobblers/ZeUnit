@@ -16,7 +16,7 @@ public class LoadDirectoryMethodComposer<TFileMapper> : IZeMethodBinder
     public IEnumerable<MethodBinderInfo> Get(MethodInfo method)
     {
         var result = new List<MethodBinderInfo>();
-        var fileProvider = new PhysicalFileProvider(directory);
+        using var fileProvider = new PhysicalFileProvider(directory);
         var parsor = new TFileMapper();
 
         var args = new LoadDirectoryExtensionFilterBinder(method);
@@ -24,23 +24,17 @@ public class LoadDirectoryMethodComposer<TFileMapper> : IZeMethodBinder
 
         foreach (var fileSet in binders)
         {
-            var fileCompose = new LoadFileMethodComposer(new LoadFileAttribute(fileSet));
+            using var fileCompose = new LoadFileMethodComposer(new LoadFileAttribute(fileSet));
             result.AddRange(fileCompose.Get(method));
         }
 
         return result;
     }
+
     protected virtual void Dispose(bool disposing)
     {
         if (!disposedValue)
         {
-            if (disposing)
-            {
-                // TODO: dispose managed state (managed objects)
-            }
-
-            // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-            // TODO: set large fields to null
             disposedValue = true;
         }
     }

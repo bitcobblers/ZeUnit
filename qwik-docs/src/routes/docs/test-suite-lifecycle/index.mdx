@@ -1,26 +1,68 @@
-import Warning from '~/components/template/warning'
+---
+slug: test-suite-lifecycle
+---
+import Notes from '~/components/template/notes'
 
 # Test & Suite Lifecycle
 
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
+ZeUnit separates *how a test class is instantiated* (`IZeLifecycle<TFactory>` / `IZeClassFactory`) from *what dependencies are injected* (`IZeClassComposer`).
 
-## Functional Approach to Tests
+## `TransientSuite` (Default)
 
-Developers familiar with existing testing frameworks like XUnit and NUnit will notice some key differences:
+By default, test classes behave identically to inheriting `TransientSuite` (`IZeLifecycle<TransientLifecycleFactory>`). Each test invocation gets a brand-new instance of the test class, and if the instance implements `IDisposable`, it is disposed as soon as that test invocation finishes.
 
- - The familiar `Assert` has been replaced by `new Fact()` or a collection of `Shouldly` style assertion helpers
- - Test methods return `Fact` in the case of single synchronous test result and `Task<Fact>` when the single result is asynchronous
+```csharp
+public sealed class IsolatedSuite : TransientSuite, IDisposable
+{
+    private int _calls;
 
-ZeUnit borrows a lot from functional programming, and requires that functions return results. In our case the `Fact` object which can have 0 or more assertions like `Equal` or `Type` in the code example above.   Labeling the test function with a resulting type as defined in the table below allows you to define the execution timeline of your test(s) and how the `Fact` object(s) is/are being returned.
+    public Fact FirstCheck() => (++_calls).Is(1);
+    public Fact SecondCheck() => (++_calls).Is(1);
 
-|  Test Results   | **One**          |  **Many**               |
-| --------------- | ---------------- | ----------------------- |
-| **Now**         | `Fact`       | `IEnumerable<Fact>` |
-| **Later**       | `Task<Fact>` | `IObservable<Fact>` |
+    public void Dispose() { /* runs after each method */ }
+}
+```
 
+## `ReEntrySuite` (Shared Suite Instance)
 
-***
+For stateful workflows, integration pipelines, or expensive setup where multiple test methods share the same test class instance, inherit `ReEntrySuite` (`IZeLifecycle<SingletonLifecycleFactory>`):
 
-Next Section: [Reporting](/docs/core-reporting/)
+```csharp
+public sealed class StatefulWorkflowSuite : ReEntrySuite, IDisposable
+{
+    private readonly List<string> _steps = [];
+
+    public Fact StepOne()
+    {
+        _steps.Add("seed");
+        return _steps.HasCount(1);
+    }
+
+    [DependsOn(nameof(StepOne))]
+    public Fact StepTwo()
+    {
+        _steps.Add("verify");
+        return _steps.HasCount(2);
+    }
+
+    public void Dispose() { /* runs once when the entire suite finishes */ }
+}
+```
+
+`SingletonLifecycleFactory` initializes the test class once (thread-safely) for the lifetime of the suite and disposes the instance and its `ComposerClassFactory` after all tests bound to that factory complete.
+
+## Disabling Tests with `[Skip]`
+
+Place `[Skip("reason")]` on a test class or an individual test method to short-circuit execution and emit an `AssertSkipped` result without executing the method body or failing constructor activation:
+
+```csharp
+[Skip("Requires external staging environment")]
+public class StagingIntegrationTests
+{
+    public Fact HealthCheck() => true;
+}
+```
+
+<Notes title="Next Step">
+Learn how to build your own `IZeLifecycle<TFactory>` and `IZeClassFactory` in [Custom Test Lifecycle](/docs/custom-test-lifecycle/), or order dependent suites and methods in [Test Dependency Chain](/docs/test-dependency-chain/).
+</Notes>

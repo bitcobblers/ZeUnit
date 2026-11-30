@@ -1,4 +1,6 @@
-﻿public class StringSource : CompileSource
+﻿namespace ZeUnit.Story;
+
+public class StringSource : CompileSource
 {
     private readonly string source;
 

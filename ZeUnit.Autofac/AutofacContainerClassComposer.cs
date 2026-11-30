@@ -5,7 +5,7 @@ using ZeUnit.Composers;
 
 namespace ZeUnit.Autofac;
 
-public class AutofacContainerClassComposer : IZeClassComposer
+public class AutofacContainerClassComposer : IZeClassComposer, IDisposable
 {
     private readonly IContainer container;
     private bool disposedValue;
@@ -13,11 +13,14 @@ public class AutofacContainerClassComposer : IZeClassComposer
     public AutofacContainerClassComposer(IEnumerable<ZeComposerAttribute> attributes)
     {
         var builder = new ContainerBuilder();
-        foreach (var registryType in attributes
-            .Where(n => n.GetType().IsAssignableTo(typeof(AutofacModuleAttribute)))
-            .Select(n => ((AutofacModuleAttribute)n).Registry))
+        foreach (var registryType in attributes.Select(a => a switch
         {
-            var registry = (Module)Activator.CreateInstance(registryType)!;
+            AutofacModuleAttribute m => m.Registry,
+            AutofacContainerAttribute c => c.Registry,
+            _ => null
+        }).Where(t => t != null))
+        {
+            var registry = (Module)Activator.CreateInstance(registryType!)!;
             builder.RegisterModule(registry);
         }
         container = builder.Build();
@@ -25,7 +28,7 @@ public class AutofacContainerClassComposer : IZeClassComposer
 
     public object? Get(Type @class)
     {
-        return container.Resolve(@class);
+        return container.ResolveOptional(@class);
     }
 
     protected virtual void Dispose(bool disposing)
