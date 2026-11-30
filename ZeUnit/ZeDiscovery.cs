@@ -34,18 +34,20 @@ public class ZeDependencyChainParser
 public class ZeDiscovery : IEnumerable<ZeTest>
 {
     private static readonly FileIndexParser Parser = new();
-    private static readonly ConcurrentDictionary<string, MethodCodeInfo[]> CodeCache = new();
-    private readonly MethodCodeInfo[] codeProvider = GetCachedCodeInfo();
+    private static readonly ConcurrentDictionary<string, Lazy<Dictionary<(string ClassName, string MethodName), MethodCodeInfo>>> CodeCache = new();
 
-    private static MethodCodeInfo[] GetCachedCodeInfo()
+    private static MethodCodeInfo? ResolveCodeInfo(string directory, string className, string methodName)
     {
-        return CodeCache.GetOrAdd(Environment.CurrentDirectory, static dir =>
+        var lazyMap = CodeCache.GetOrAdd(directory, static dir => new Lazy<Dictionary<(string ClassName, string MethodName), MethodCodeInfo>>(() =>
         {
             using var provider = new ZeCodeSolutionProvider(dir);
             return provider.Code()
                 .SelectMany(n => Parser.ReadTest(n))
-                .ToArray();
-        });
+                .GroupBy(x => (x.ClassName, x.MethodName))
+                .ToDictionary(g => g.Key, g => g.First());
+        }, LazyThreadSafetyMode.ExecutionAndPublication));
+
+        return lazyMap.Value.TryGetValue((className, methodName), out var info) ? info : null;
     }
    
     private readonly ZeDependencyChainParser _parser = new();
@@ -86,6 +88,7 @@ public class ZeDiscovery : IEnumerable<ZeTest>
 
     public ZeDiscovery FromAssembly(Assembly source)
     {
+        var discoveryDir = Environment.CurrentDirectory;
         var errorClass = new DiscoveryErrorLifecycleFactory();
         var tracker = new IndexTracker();
         var factoriesByClass = new Dictionary<TypeInfo, IZeClassFactory>();
@@ -101,8 +104,6 @@ public class ZeDiscovery : IEnumerable<ZeTest>
             var skipAttr = attributes.OfType<SkipAttribute>().FirstOrDefault()
                 ?? classType.GetCustomAttributes().OfType<SkipAttribute>().FirstOrDefault();
 
-            var codeInfo = codeProvider
-                        .FirstOrDefault(x => x.MethodName == method.Name && x.ClassName == classType.Name);
             try
             {
                 if (!factoriesByClass.TryGetValue(classType, out var factory))
@@ -133,34 +134,36 @@ public class ZeDiscovery : IEnumerable<ZeTest>
                 foreach (var activation in methodActivations)
                 {
                     var index = tracker.IndexFor(classType.Name, method.Name);
-                    tests.Add(new ZeTest()
+                    var test = new ZeTest()
                     {
                         Name = $"{classType.Namespace}::{classType.Name}::{method.Name}-{activation.Name}.{activation.a.Key}.{index}",
                         Class = classType,
-                        CodeInfo = codeInfo,
                         ClassFactory = factory,
                         Method = method,
-                        Arguments = () => activation.a.Arguments,
+                        Arguments = activation.a.ArgumentsFactory ?? (() => activation.a.Arguments),
                         DependsOn = dependsOn,
                         Skipped = skipAttr != null,
                         SkipReason = skipAttr?.Reason
-                    });
+                    };
+                    test.SetCodeInfoFactory(() => ResolveCodeInfo(discoveryDir, classType.Name, method.Name));
+                    tests.Add(test);
                 }
             }
             catch (Exception ex)
             {
-                tests.Add(new ZeTest()
+                var errorTest = new ZeTest()
                 {
                     Name = $"{classType.Namespace}::{classType.Name}::{method.Name}-Discovery.Lifecycle",
                     Class = classType,
                     ClassFactory = errorClass,
-                    CodeInfo = codeInfo,
                     Method = errorClass.GetHandler(),
                     Arguments = () => new object[] { ex },
                     DependsOn = Array.Empty<string>(),
                     Skipped = skipAttr != null,
                     SkipReason = skipAttr?.Reason
-                });
+                };
+                errorTest.SetCodeInfoFactory(() => ResolveCodeInfo(discoveryDir, classType.Name, method.Name));
+                tests.Add(errorTest);
             }
         }
 
