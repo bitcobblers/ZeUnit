@@ -8,7 +8,12 @@ namespace ZeUnit;
 /// </summary>
 public static class ZeDependencyScheduler
 {
-    public static IObservable<(ZeTest, Fact)> Run(IEnumerable<ZeTest> tests, IEnumerable<ZeTestRunner> runners)
+    public static IObservable<(ZeTest, Fact)> Run(
+        IEnumerable<ZeTest> tests,
+        IEnumerable<ZeTestRunner> runners,
+        CancellationToken cancellationToken = default,
+        Action<ZeTest>? onTestStarting = null,
+        Action<ZeTest, IReadOnlyList<Fact>>? onTestCompleted = null)
     {
         var testList = tests.ToList();
         var runnerList = runners.ToArray();
@@ -20,6 +25,8 @@ public static class ZeDependencyScheduler
 
         return Observable.Create<(ZeTest, Fact)>(async (observer, ct) =>
         {
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, cancellationToken);
+            var token = linkedCts.Token;
             var observerLock = new Lock();
             var factories = testList
                 .Select(t => t.ClassFactory)
@@ -70,11 +77,12 @@ public static class ZeDependencyScheduler
 
                 while (currentWave.Count > 0)
                 {
-                    ct.ThrowIfCancellationRequested();
+                    token.ThrowIfCancellationRequested();
 
                     var waveTasks = new List<Task>();
                     foreach (var test in currentWave)
                     {
+                        token.ThrowIfCancellationRequested();
                         processed.Add(test);
 
                         var failedPrereq = prereqs[test].FirstOrDefault(p =>
@@ -83,6 +91,7 @@ public static class ZeDependencyScheduler
 
                         if (failedPrereq != null)
                         {
+                            onTestStarting?.Invoke(test);
                             var deferred = new Fact()
                                 .Assert(new AssertDeferred($"Deferred because dependency '{failedPrereq.Name}' did not pass."));
                             testStates[test] = ZeStatus.Deferred;
@@ -90,13 +99,15 @@ public static class ZeDependencyScheduler
                             {
                                 observer.OnNext((test, deferred));
                             }
+                            onTestCompleted?.Invoke(test, [deferred]);
                             continue;
                         }
 
-                        waveTasks.Add(ExecuteTestAsync(test, runnerList, observer, observerLock, testStates));
+                        waveTasks.Add(ExecuteTestAsync(test, runnerList, observer, observerLock, testStates, token, onTestStarting, onTestCompleted));
                     }
 
                     await Task.WhenAll(waveTasks).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
 
                     var nextWave = new List<ZeTest>();
                     foreach (var completed in currentWave)
@@ -116,6 +127,7 @@ public static class ZeDependencyScheduler
 
                 foreach (var cyclicTest in testList.Where(t => !processed.Contains(t)))
                 {
+                    onTestStarting?.Invoke(cyclicTest);
                     var cycleEx = new InvalidOperationException($"Circular dependency detected involving '{cyclicTest.Name}'.");
                     var errorFact = new Fact<Exception>(cycleEx).Assert(new AssertError(cycleEx));
                     testStates[cyclicTest] = ZeStatus.Error;
@@ -123,6 +135,7 @@ public static class ZeDependencyScheduler
                     {
                         observer.OnNext((cyclicTest, errorFact));
                     }
+                    onTestCompleted?.Invoke(cyclicTest, [errorFact]);
                 }
             }
             finally
@@ -140,14 +153,41 @@ public static class ZeDependencyScheduler
         IEnumerable<ZeTestRunner> runners,
         IObserver<(ZeTest, Fact)> observer,
         Lock observerLock,
-        ConcurrentDictionary<ZeTest, ZeStatus> testStates)
+        ConcurrentDictionary<ZeTest, ZeStatus> testStates,
+        CancellationToken cancellationToken,
+        Action<ZeTest>? onTestStarting,
+        Action<ZeTest, IReadOnlyList<Fact>>? onTestCompleted)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runner = new ZeRunner(runners);
+        var collectedFacts = new List<Fact>();
+        IDisposable? subscription = null;
+        CancellationTokenRegistration registration = default;
+        var finished = 0;
+
+        onTestStarting?.Invoke(test);
+
+        void CompleteSuccess()
+        {
+            if (Interlocked.Exchange(ref finished, 1) != 0)
+            {
+                return;
+            }
+
+            registration.Dispose();
+            subscription?.Dispose();
+            Fact[] snapshot;
+            lock (observerLock)
+            {
+                snapshot = [.. collectedFacts];
+            }
+            onTestCompleted?.Invoke(test, snapshot);
+            tcs.TrySetResult();
+        }
 
         try
         {
-            runner.Run(test, test.ClassFactory!).Subscribe(
+            subscription = runner.Run(test, test.ClassFactory!).Subscribe(
                 onNext: pair =>
                 {
                     testStates.AddOrUpdate(
@@ -157,6 +197,7 @@ public static class ZeDependencyScheduler
 
                     lock (observerLock)
                     {
+                        collectedFacts.Add(pair.Item2);
                         observer.OnNext(pair);
                     }
                 },
@@ -170,16 +211,31 @@ public static class ZeDependencyScheduler
 
                     lock (observerLock)
                     {
+                        collectedFacts.Add(errorFact);
                         observer.OnNext((test, errorFact));
                     }
 
-                    tcs.TrySetResult();
+                    CompleteSuccess();
                 },
                 onCompleted: () =>
                 {
                     testStates.TryAdd(test, ZeStatus.Passed);
-                    tcs.TrySetResult();
+                    CompleteSuccess();
                 });
+
+            if (cancellationToken.CanBeCanceled)
+            {
+                registration = cancellationToken.Register(() =>
+                {
+                    if (Interlocked.Exchange(ref finished, 1) != 0)
+                    {
+                        return;
+                    }
+
+                    subscription?.Dispose();
+                    tcs.TrySetCanceled(cancellationToken);
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -187,9 +243,10 @@ public static class ZeDependencyScheduler
             testStates[test] = ZeStatus.Error;
             lock (observerLock)
             {
+                collectedFacts.Add(errorFact);
                 observer.OnNext((test, errorFact));
             }
-            tcs.TrySetResult();
+            CompleteSuccess();
         }
 
         return tcs.Task;

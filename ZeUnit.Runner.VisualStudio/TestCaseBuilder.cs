@@ -16,10 +16,10 @@ public class TestCaseBuilder
                     test.Name,
                     new Uri(Constants.ExecutorUri),
                     source)
-        {              
-            CodeFilePath = test?.CodeInfo?.FileName ?? test.Name,
+        {
+            CodeFilePath = test.CodeInfo?.FileName,
             DisplayName = test.Name,
-            LineNumber = test?.CodeInfo?.LineNumber ?? 0,
+            LineNumber = test.CodeInfo?.LineNumber ?? 0,
         };
     }
 }

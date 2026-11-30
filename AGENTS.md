@@ -26,8 +26,8 @@ Solution file: `ZeUnit.sln` (8 projects)
 | `ZeUnit.FakeItEasy/` | `net10.0` | FakeItEasy class composers (`FakesAttribute`/`FakesClassComposer`, `FakeAttribute<TAttribute, TType>` / `FakeClassComposer<TAttribute>`). |
 | `ZeUnit.Runner.VisualStudio/` | `net10.0` | VSTest adapter, assembly `ZeUnit.TestAdapter` (`VisualStudioZeUnitTestAdapter`, `TestCaseBuilder`, `Constants`, `ZeUnit.TestAdapter.nuspec`). |
 | `ZeUnit.Story/` | `net10.0` | Handlebars.Net HTML story reporter (`StoryReporter`, `IDocumentPart`, `CompileSource`, `StringSource`, `HandlebarsPart`, `ClassHeaderPart`, `TestRowTemplatePart`). |
-| `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (68 passing, 2 skipped) and standalone console runner (`Program.cs`). |
-| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–3 regression tests; 46 passing tests). |
+| `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (59 passing, 2 skipped) and standalone console runner (`Program.cs`). |
+| `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–4 regression tests; 52 passing tests). |
 
 Docs, build config, and CI/CD:
 - `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
@@ -133,13 +133,8 @@ Docs, build config, and CI/CD:
 - `ZeSingletonContainer` (`ZeUnit/Composers/ZeSingletonContainer.cs`) is process-global static state (`Reset()` added, thread-safe `ConcurrentDictionary`), rather than isolated per `ZeBuilder` run.
 
 ### VSTest Adapter (`ZeUnit.Runner.VisualStudio`)
-- `VisualStudioZeUnitTestAdapter.Cancel()` is an empty stub.
-- `RunTests(IEnumerable<string>?, ...)` ignores `runContext.GetTestCaseFilter(...)`, so `dotnet test --filter` has no effect and always executes all tests.
-- Omits `frameworkHandle.RecordStart(testCase)` and does not populate `TestResult.ErrorMessage` / `ErrorStackTrace` on failure (multi-fact methods still emit one `TestResult` per `Fact` instead of aggregating).
-- `TestCaseBuilder.Build` falls back `CodeFilePath` to `test.Name` when `CodeInfo` is null.
 - `ZeUnit.TestAdapter.nuspec` hardcodes `<dependency id="ZeUnit" version="0.2.4" />` and placeholder metadata.
 
-### Tests, Packaging, CI & Documentation
-- `ZeUnit.Tests` currently holds Phases 1–3 regression tests (46 tests); Phase 4 VSTest adapter filtering/lifecycle tests are still pending.
+### Packaging, CI & Documentation
 - `Directory.Packages.props` is disabled (`false`) and lists unused Roslyn analyzer packages; `qwik-docs/` vs legacy `docfx/` cleanup is incomplete.
 - `qwik-docs/`: 14 of 18 doc/case-study pages still show `<Warning title="Under Construction">`, several are stubs (`building-method-binders`, `core-reporting`, `customizing-reporting`, `functional-first`, `lamar-dependency-injection`, `returning-results`), `navigation.ts` links to missing routes (`/docs/custom-test-lifecycle/`, `/docs/tailored-reporting/`), and doc prose references unimplemented/renamed APIs (`[Singleton]`, `OrderedSuite`, `IZeDependency<>`). Legacy `docfx/` folder is unused.
