@@ -1,25 +1,38 @@
-import Warning from '~/components/template/warning'
+---
+slug: test-execution
+---
+import Notes from '~/components/template/notes'
 
-## Functional Approach to Tests
+# Test Execution Pipeline
 
+Behind ZeUnit's clean functional test syntax is a four-stage reactive pipeline: **Builder Configuration**, **Discovery**, **Scheduled Execution**, and **Reporting**.
 
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
+## 1. Builder Configuration (`ZeBuilder`)
 
-Developers familiar with existing testing frameworks like XUnit and NUnit will notices some key differences:
+`ZeBuilder` collects discovery rules (`.With(d => d.FromAssembly(...))`), reporters (`.With(new ConsoleReporter())`), and an `IZeTestRunnerDiscovery` implementation (`DefaultTestRunnerDiscovery` by default).
 
- - The familiar `Assert` has been replaced by `new Fact()` or a collection of `Shouldly` style assertion helpers
- - Test methods return `Fact` in the case of single synchronous test result and `Task<Fact>` when the single result is asynchronous
+## 2. Discovery (`ZeDiscovery`)
 
-ZeUnit borrows a lot from functional programming, and requires that functions return results. In our case the `Fact` object which can have 0 or more assertions like `Equal` or `Type` in the code example above.   Labeling the test function with a resulting type as defined in the table below allows you to define the execution timeline of your test(s) and how the `Fact` object(s) is/are being returned.
+When `builder.GetDiscovery()` runs:
 
-|  Test Results   | **One**          |  **Many**               |
-| --------------- | ---------------- | ----------------------- |
-| **Now**         | `Fact`       | `IEnumerable<Fact>` |
-| **Later**       | `Task<Fact>` | `IObservable<Fact>` |
+1. Scans specified assemblies for `public` instance methods whose return type matches a registered `ZeTestRunner`.
+2. Indexes `.cs` files under the `.sln` root via `ZeCodeSolutionProvider` and `FileIndexParser` (`MethodCodeInfo`) for IDE source navigation.
+3. Resolves class lifecycles (`TransientLifecycleFactory` or `SingletonLifecycleFactory`), `ComposerClassFactory`, `ZeDependencyChainParser` edges, and `ComposerMethodFactory` binders.
+4. Produces `ZeTest` descriptors named `{Namespace}::{ClassName}::{MethodName}-{BinderName}.{Key}.{Index}`.
 
+## 3. Scheduled Execution (`ZeDependencyScheduler` & `ZeRunner`)
 
-***
+`ZeGlobal.Unit(builder)` hands the discovered tests to `ZeDependencyScheduler.Run(...)`, which:
 
-Next Section: [Testing A Calculator](/docs/testing-a-calculator/)
+- Groups tests by `(Class, ClassFactory)` so each suite shares the proper factory lifetime and `IDisposable` cleanup.
+- Tracks `[DependsOn]` / `IDependsOn<T>` prerequisites as a directed acyclic graph (DAG).
+- Invokes `ZeRunner.Run(test, classFactory)` for each ready test, matching the method return type to `ObjectTestRunner`, `TaskTestRunner`, `EnumerableTestRunner`, or `ObservableTestRunner`.
+- Supports cancellation tokens and per-test starting/completed lifecycle callbacks used by `VisualStudioZeUnitTestAdapter`.
+
+## 4. Reporting (`IZeReporter`)
+
+Every emitted `(ZeTest, Fact)` tuple flows through `.Do(reporter)` into `CompoundReporter`, notifying `ConsoleReporter`, `TeamCityReporter`, `StoryReporter`, or custom observers as tests complete.
+
+<Notes title="Per-Class Lifecycle Cleanup">
+Class factories (`IZeClassFactory`) and attached `IZeClassComposer` containers are disposed as soon as all tests bound to that factory finish—even when cancellation or unhandled exceptions occur.
+</Notes>

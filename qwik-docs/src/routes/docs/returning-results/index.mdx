@@ -1,11 +1,53 @@
-import Warning from '~/components/template/warning'
-
-# Returning Results
-
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
-
 ---
+slug: returning-results
+---
+import Notes from '~/components/template/notes'
 
-Next Section: [Building Method Binders](/docs/building-method-binders/)
+# Returning Results & Custom Test Runners
+
+ZeUnit discovers test methods by inspecting their return types against the active `ZeTestRunner` implementations discovered by `IZeTestRunnerDiscovery`.
+
+## Built-In Return Types
+
+`DefaultTestRunnerDiscovery` registers four `ZeTestRunner` implementations out of the box:
+
+| Runner | Return Type | Semantics |
+|---|---|---|
+| `ObjectTestRunner` | `Fact` | One result, synchronous |
+| `TaskTestRunner` | `Task<Fact>` | One result, asynchronous |
+| `EnumerableTestRunner` | `IEnumerable<Fact>` | Many results, synchronous |
+| `ObservableTestRunner` | `IObservable<Fact>` | Many results, reactive / async |
+
+Every runner turns thrown unhandled exceptions into an `AssertError` wrapped inside a `Fact`, ensuring reporters and VSTest always receive a structured failure instead of crashing the stream.
+
+## Example Across All Four Shapes
+
+```csharp
+public class ResultShapesSuite
+{
+    public Fact Immediate() => "ok".Is("ok");
+
+    public async Task<Fact> Delayed()
+    {
+        await Task.Delay(10);
+        return true;
+    }
+
+    public IEnumerable<Fact> MultipleSync()
+    {
+        yield return 1.Is(1);
+        yield return 2.Is(2);
+    }
+
+    public IObservable<Fact> StreamingAsync() =>
+        Observable.Range(1, 3).Select(i => i.IsBetween(1, 3));
+}
+```
+
+## Supporting Custom Return Types
+
+To execute methods returning a custom domain type (for example `ValueTask<Fact>`), inherit `ZeTestRunner<TReturnType>` inside ZeUnit or supply a custom `IZeTestRunnerDiscovery` (or `ListTestRunnerDiscovery`) to `new ZeBuilder(customDiscovery)`.
+
+<Notes title="Test Adapter Aggregation">
+When a single `IEnumerable<Fact>` or `IObservable<Fact>` method yields multiple `Fact` values, `VisualStudioZeUnitTestAdapter` aggregates them 1-to-1 per `TestCase` and fails the test case if any emitted `Fact` fails or errors.
+</Notes>

@@ -24,17 +24,16 @@ Solution file: `ZeUnit.sln` (8 projects)
 | `ZeUnit.Autofac/` | `net10.0` | Autofac DI class composer (`AutofacModuleAttribute`, `AutofacContainerAttribute`, `AutofacContainerClassComposer`). |
 | `ZeUnit.Lamar/` | `net10.0` | Lamar DI class composer (`LamarContainerAttribute`, `LamarContainerClassComposer`). |
 | `ZeUnit.FakeItEasy/` | `net10.0` | FakeItEasy class composers (`FakesAttribute`/`FakesClassComposer`, `FakeAttribute<TAttribute, TType>` / `FakeClassComposer<TAttribute>`). |
-| `ZeUnit.Runner.VisualStudio/` | `net10.0` | VSTest adapter, assembly `ZeUnit.TestAdapter` (`VisualStudioZeUnitTestAdapter`, `TestCaseBuilder`, `Constants`, `ZeUnit.TestAdapter.nuspec`). |
+| `ZeUnit.Runner.VisualStudio/` | `net10.0` | VSTest adapter, assembly `ZeUnit.TestAdapter` (`VisualStudioZeUnitTestAdapter`, `TestCaseBuilder`, `Constants`). |
 | `ZeUnit.Story/` | `net10.0` | Handlebars.Net HTML story reporter (`StoryReporter`, `IDocumentPart`, `CompileSource`, `StringSource`, `HandlebarsPart`, `ClassHeaderPart`, `TestRowTemplatePart`). |
 | `ZeUnit.Demo/` | `net10.0` | Sample/integration test suite (59 passing, 2 skipped) and standalone console runner (`Program.cs`). |
 | `ZeUnit.Tests/` | `net10.0` | Framework unit test project (`Microsoft.NET.Test.Sdk` + Phases 1–4 regression tests; 52 passing tests). |
 
 Docs, build config, and CI/CD:
-- `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
-- `docfx/` — Legacy DocFX configuration (not currently deployed).
+- `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX; 21 generated pages), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
 - `.github/workflows/` — CI/CD (`cicd.yml`, `_test.yml`, `_nuget.yml`, `_codeql.yml`, `_docfx.yml`, `_calc-variables.yml`, `_create-release.yml`, `code_quality.yml`).
-- `Directory.Build.props` — Shared MSBuild defaults (`Nullable: enable`, `ImplicitUsings: enable`; projects use the `net10.0` SDK default C# language version).
-- `Directory.Packages.props` — Central package management is disabled (`ManagePackageVersionsCentrally: false`); package versions are pinned per `.csproj`.
+- `Directory.Build.props` — Shared MSBuild defaults and NuGet metadata (`Nullable: enable`, `ImplicitUsings: enable`, MIT license, repository/project URLs, package tags; projects use the `net10.0` SDK default C# language version).
+- `Directory.Packages.props` — Central Package Management (`ManagePackageVersionsCentrally: true`) pinning the 12 active `.NET 10` package versions.
 - `qodana.yaml` — JetBrains Qodana (`jetbrains/qodana-dotnet:2023.3`) inspection rules.
 
 ---
@@ -131,10 +130,3 @@ Docs, build config, and CI/CD:
 
 ### Core Execution, Lifecycle & Discovery
 - `ZeSingletonContainer` (`ZeUnit/Composers/ZeSingletonContainer.cs`) is process-global static state (`Reset()` added, thread-safe `ConcurrentDictionary`), rather than isolated per `ZeBuilder` run.
-
-### VSTest Adapter (`ZeUnit.Runner.VisualStudio`)
-- `ZeUnit.TestAdapter.nuspec` hardcodes `<dependency id="ZeUnit" version="0.2.4" />` and placeholder metadata.
-
-### Packaging, CI & Documentation
-- `Directory.Packages.props` is disabled (`false`) and lists unused Roslyn analyzer packages; `qwik-docs/` vs legacy `docfx/` cleanup is incomplete.
-- `qwik-docs/`: 14 of 18 doc/case-study pages still show `<Warning title="Under Construction">`, several are stubs (`building-method-binders`, `core-reporting`, `customizing-reporting`, `functional-first`, `lamar-dependency-injection`, `returning-results`), `navigation.ts` links to missing routes (`/docs/custom-test-lifecycle/`, `/docs/tailored-reporting/`), and doc prose references unimplemented/renamed APIs (`[Singleton]`, `OrderedSuite`, `IZeDependency<>`). Legacy `docfx/` folder is unused.

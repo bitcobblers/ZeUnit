@@ -4,15 +4,15 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<PackageLicenseExpression>MIT</PackageLicenseExpression>		
-		<Platforms>AnyCPU</Platforms>		
-		<OutputType>Library</OutputType>		
-		<IncludeSymbols>False</IncludeSymbols>		
+		<Platforms>AnyCPU</Platforms>
+		<OutputType>Library</OutputType>
+		<IncludeSymbols>False</IncludeSymbols>
 		<GeneratePackageOnBuild>False</GeneratePackageOnBuild>
+		<Description>Visual Studio and dotnet test VSTest adapter for the ZeUnit testing framework.</Description>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.TestPlatform.ObjectModel" Version="18.12.0" />
+		<PackageReference Include="Microsoft.TestPlatform.ObjectModel" />
 	</ItemGroup>
 
 	<ItemGroup>

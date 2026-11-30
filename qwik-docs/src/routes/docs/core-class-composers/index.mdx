@@ -1,19 +1,53 @@
-import Warning from '~/components/template/warning'
+---
+slug: core-class-composers
+---
+import Notes from '~/components/template/notes'
 
-# Class Composers
+# Core Class Composers
 
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
+Class composers resolve constructor dependencies for your test suites. Whenever a test class declares attributes inheriting from `ZeComposerAttribute<TComposer>`, ZeUnit groups those attributes in `ComposerClassFactory` and resolves constructor parameters automatically.
 
-For a test to execute, a class needs to exist.  Before the class exists, the dependencies also need to exist, and `ZeClassComposer` is how it handles getting the dependencies.  When a `Fact` is discovered, ZeUnit looks at the class type and identifies the lifecycle. Based on that lifecycle, it creates a class factory that the test runner can call to get a test class.  When that test class has dependencies, `ZeClassComposer` classes become the sources for those dependencies.  
+## How Constructor Resolution Works
 
+During class instantiation (`TransientLifecycleFactory` or `SingletonLifecycleFactory`), ZeUnit inspects public constructors ordered by fewest parameters first and asks each attached `IZeClassComposer` for an instance matching each parameter's `Type`. The first composer returning a non-null instance satisfies the dependency.
 
-The default lifecycles are inherited from:
+## Built-In Core Composers
 
-- `TransientSuite` - The default class lifecycle that is automatically applied to test classes which inherit from a `Suite` class
-- `ReEntrySuite` -  Singleton lifecycle for the test class and as a result may require some tests to execute before others allowing the suite to be its own state machine
+### `[Only]` and `OnlyAttribute<TType, TAttribute>`
 
+Registers a single shared instance stored in `ZeSingletonContainer` across suites in the run:
 
-***
-Next Section [Test & Suite Lifecycle](/docs/test-suite-lifecycle)
+```csharp
+[Only(typeof(SharedCounter))]
+public class FirstSuite(SharedCounter counter)
+{
+    public Fact IncrementsCounter()
+    {
+        counter.Increment();
+        return counter.Count.IsGreaterThan(0);
+    }
+}
+```
+
+For strongly-typed reusable singletons with custom construction logic, inherit `OnlyAttribute<TType, TAttribute>` and override `Create()` or `Build()`:
+
+```csharp
+public class DatabaseFixtureAttribute : OnlyAttribute<InMemoryDb, DatabaseFixtureAttribute>
+{
+    public override InMemoryDb Create() => new InMemoryDb();
+}
+```
+
+## Extension Packages
+
+| Package | Attribute | Composer |
+|---|---|---|
+| `ZeUnit.Lamar` | `[LamarContainer(typeof(TRegistry))]` | `LamarContainerClassComposer` |
+| `ZeUnit.Autofac` | `[AutofacModule<TModule>]`, `[AutofacContainer(typeof(TModule))]` | `AutofacContainerClassComposer` |
+| `ZeUnit.FakeItEasy` | `[Fakes]`, `FakeAttribute<TAttribute, TType>` | `FakesClassComposer`, `FakeClassComposer<TAttribute>` |
+
+Multiple composer attributes can be stacked on the same test class—for example, combining `[AutofacModule<AppModule>]` with `[Fakes]` so real registered services come from Autofac while unregistered interfaces are automatically supplied as `Fake<T>` mocks.
+
+<Notes title="Lifecycle Pairings">
+Class composers pair naturally with suite lifecycles (`TransientSuite` vs `ReEntrySuite`). See [Test & Suite Lifecycle](/docs/test-suite-lifecycle/) for how `IZeLifecycle<TFactory>` controls per-test vs per-suite instantiation and disposal.
+</Notes>

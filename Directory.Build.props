@@ -7,5 +7,10 @@
     <!-- <TreatWarningsAsErrors Condition=" '$(Configuration)' == 'Release' ">true</TreatWarningsAsErrors> -->
     <Authors>BitCobblers</Authors>
     <Company>BitCobblers</Company>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://zeunit.org</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bitcobblers/ZeUnit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>testing;unit-testing;integration-testing;functional;reactive;zeunit</PackageTags>
   </PropertyGroup>  
 </Project>

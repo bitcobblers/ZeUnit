@@ -1,86 +1,71 @@
-import Warning from '~/components/template/warning'
+---
+slug: fakes-composer
+---
+import Notes from '~/components/template/notes'
 
-# Fakes Composer
+# Case Study: FakeItEasy Composers
 
-<Warning title="Under Construction" >
-    This page is under construction and may contain incomplete or incorrect information.
-</Warning>
+`ZeUnit.FakeItEasy` eliminates repetitive mock boilerplate by automatically creating and configuring `Fake<T>` dependencies directly through class constructor injection.
 
-Looking over in the demo project, this example can be found here: <a href="https://github.com/bitcobblers/ZeUnit/blob/main/ZeUnit.Demo/Fakes/FakeTests.cs" target="_blank">FakeTests</a>
+## Installation
+
+```bash
+dotnet add package ZeUnit.FakeItEasy
+```
+
+## Automatic On-Demand Fakes with `[Fakes]`
+
+Add `[Fakes]` to any test class and request `Fake<TService>` parameters in the constructor. `FakesClassComposer` instantiates each requested `Fake<T>` dynamically:
 
 ```csharp
-public interface IFakeService
-{
-    int GetOne();
-}
+using FakeItEasy;
+using ZeUnit;
+using ZeUnit.FakeItEasy;
 
 [Fakes]
-public class FakeTests(Fake<IFakeService> fake) 
-{       
-    public Fact FakeIsReturnsTheValue()
+public class PaymentProcessorTests(Fake<IPaymentGateway> gatewayFake)
+{
+    public Fact ChargesExpectedAmount()
     {
-        fake.CallsTo(x => x.GetOne())
-            .Returns(1);
+        var gateway = gatewayFake.FakedObject;
+        A.CallTo(() => gateway.Charge(49.99m)).Returns(true);
 
-        return fake.FakedObject.GetOne() == 1;
+        var processor = new PaymentProcessor(gateway);
+        var charged = processor.ProcessOrder(49.99m);
+
+        A.CallTo(() => gateway.Charge(49.99m)).MustHaveHappenedOnceExactly();
+        return charged.True();
     }
 }
 ```
 
-What actually happens behind the scence is the implementation of two types:
+## Pre-Configured Domain Fakes with `FakeAttribute<TAttribute, TType>`
 
-- A `ZeComposerAttribute` generic implementation that points to an instance of a `IZeClassComposer` class.
-- The `IZeClassComposer` implementation defined by the `ZeComposerAttribute` which knows how to take data from the `ZeComposerAttribute` and create the types the class is dependent on.
-
-A natural implementation includes the `LamarContainerAttribute` or the `FakesAttribute` this article digs into.
-
-## Building the Composer
-
-For ZeUnit to know how to populate the dependencies of a test class it will look to a collection of `IZeClassComposer` instances, asking each of the composers for the classes it needs and doing its best to compose from all the response.  Here is the `FakesClassComposer`
+When many suites need the same mock setup (such as an authenticated user context or stubbed repository), subclass `FakeAttribute<TAttribute, TType>` and override `Build(Fake<TType>)`:
 
 ```csharp
-public class FakesClassComposer : IZeClassComposer    
-{
-    protected Dictionary<Type, Func<object>> factory = new Dictionary<Type, Func<object>>();
+using FakeItEasy;
+using ZeUnit.FakeItEasy;
 
-    public object? Get(Type args)
+public sealed class StubClockFakeAttribute
+    : FakeAttribute<StubClockFakeAttribute, ISystemClock>
+{
+    protected override Fake<ISystemClock> Build(Fake<ISystemClock> fake)
     {
-        var genericType = args.GetGenericArguments().FirstOrDefault();
-        if (genericType == null || !args.FullName.StartsWith("FakeItEasy.Fake"))
-        {
-            return default;
-        }
-        if (!factory.ContainsKey(genericType)) 
-        {
-            Type fakeType = typeof(Fake<>).MakeGenericType(new Type[] { genericType });
-            factory.Add(genericType, () => Activator.CreateInstance(fakeType)!);            
-        }        
-
-        return factory[genericType]();
-    }    
+        A.CallTo(() => fake.FakedObject.UtcNow)
+            .Returns(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        return fake;
+    }
 }
-```
 
-Part of the big function here is that the `IZeClassComposer` interface returns the `Nullable<object>` from the get call, allowing a composer to fail to return a type.
-
-In this case, we are not really interested in any information as this `IZeClassComposer` is generic looking at the `Type args` to both be a generic argument and to be of a type `FakeItEasy.Fake`.  And knowing that if we request that type we should make the generic version of `new Fake<TType>()` something that we do caching the reflection call to the activator into a function.
-
-## The Composer Attribute
-
-And the easy part, just creating the marker attribute that lets ZeUnit know that the `FakesClassComposer` is used by the test class.  This can be thought of as the arguments for the constructor, in the case of our `FakesClassComposer` it has no arguments but other classes might.
-
-```csharp
-public class FakesAttribute : ZeComposerAttribute<FakesClassComposer> 
+[StubClockFake]
+public class InvoiceDateTests(Fake<ISystemClock> clockFake)
 {
+    public Fact UsesStubbedYear() =>
+        clockFake.FakedObject.UtcNow.Year.Is(2026);
 }
 ```
 
-A generic and none-reflection version of the same type of class also exists in the form of `FakeAttribute<TType>` which informs composer composer class also keyed to the `TType` generic to only create the `Fake<TType>` when the args request the specific `TType` type.
-
-```csharp
-public class FakeAttribute<TType> 
-    : ZeComposerAttribute<FakeClassComposer<TType>>
-    where TType : class
-{
-}
-```
+<Notes title="Scoped Composer Order">
+Combine `[AutofacModule<T>]` or `[LamarContainer(typeof(T))]` with `[Fakes]` to supply real implementations from your DI container while automatically falling back to `Fake<T>` for un-registered collaborators.
+</Notes>
