@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ZeUnit\ZeUnit.csproj" />
+    <ProjectReference Include="..\..\ZeUnit.Autofac\ZeUnit.Autofac.csproj" />
+    <ProjectReference Include="..\..\ZeUnit.Lamar\ZeUnit.Lamar.csproj" />
+    <ProjectReference Include="..\..\ZeUnit.FakeItEasy\ZeUnit.FakeItEasy.csproj" />
+    <ProjectReference Include="..\..\ZeUnit.Runner.VisualStudio\ZeUnit.TestAdapter.csproj" />
+    <ProjectReference Include="..\Benchmarks.Shared\Benchmarks.Shared.csproj" />
+  </ItemGroup>
+
+</Project>
