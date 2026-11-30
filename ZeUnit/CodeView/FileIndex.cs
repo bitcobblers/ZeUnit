@@ -24,7 +24,15 @@ namespace ZeUnit.CodeView
         }
         public string GetLast((string, int, int Location, Match) lookup) 
         { 
-            return this.Aggregate(string.Empty, (value, item) => item.Location < lookup.Location ? item.Name : value);
+            for (var i = Count - 1; i >= 0; i--)
+            {
+                if (this[i].Location < lookup.Location)
+                {
+                    return this[i].Name;
+                }
+            }
+
+            return string.Empty;
         }
     }
 
@@ -114,32 +122,41 @@ namespace ZeUnit.CodeView
         private string defaultNamespace = "test";
         private string defaultClass = "Program";
 
-        private static Regex newlineRegex = new Regex(@"(\n)");
-        private static Regex namespaceRegex = new Regex(@"namespace (.*)[;?]");
-        private static Regex classRegex = new Regex(@" class (\w*)");
-        private static Regex factRegex = new Regex(@"public (.*[<?]Fact[>?]|Fact) (.*)\((.*)\)");
+        private static readonly Regex namespaceRegex = new(@"namespace (.*)[;?]", RegexOptions.Compiled);
+        private static readonly Regex classRegex = new(@" class (\w*)", RegexOptions.Compiled);
+        private static readonly Regex factRegex = new(@"public (.*[<?]Fact[>?]|Fact) (.*)\((.*)\)", RegexOptions.Compiled);
 
         public IEnumerable<MethodCodeInfo> ReadTest(IFileInfo sourceCode)
         {
-                                    
             using var reader = new StreamReader(sourceCode.CreateReadStream(), Encoding.UTF8);
             var code = reader.ReadToEnd();
-            var lines = new IndexValues(newlineRegex, code);
+            if (!code.Contains("Fact", StringComparison.Ordinal))
+            {
+                yield break;
+            }
+
+            var methods = new IndexValues(factRegex, code);
+            if (methods.Count == 0)
+            {
+                yield break;
+            }
+
+            var lineBreaks = CollectNewlineOffsets(code);
             var namespaces = new IndexValues(namespaceRegex, code, defaultNamespace);
             var classes = new IndexValues(classRegex, code, defaultClass);
-            var methods = new IndexValues(factRegex, code);  
 
-            foreach (var  method in methods) 
+            foreach (var method in methods)
             {
                 var currentNameSpace = namespaces.GetLast(method);
                 var currentClass = classes.GetLast(method);
-                var line = lines.GetLastIndex(method) + 1;
+                var breakIdx = Array.BinarySearch(lineBreaks, method.Location);
+                var line = (breakIdx >= 0 ? breakIdx : ~breakIdx) + 1;
                 var methodName = method.Match.Groups[2].Value;
                 var methodLifetype = method.Match.Groups[1].Value;
-                var methodRequires = (method.Match.Groups[3].Value ?? "").Split(",").Select(n=>n.Trim()).ToArray();
+                var methodRequires = (method.Match.Groups[3].Value ?? "").Split(",").Select(n => n.Trim()).ToArray();
 
                 yield return new MethodCodeInfo(
-                    sourceCode.PhysicalPath,
+                    sourceCode.PhysicalPath!,
                     line,
                     currentNameSpace,
                     currentClass,
@@ -147,6 +164,19 @@ namespace ZeUnit.CodeView
                     methodLifetype,
                     methodRequires);
             }
+        }
+
+        private static int[] CollectNewlineOffsets(string code)
+        {
+            var offsets = new List<int>(64);
+            var idx = code.IndexOf('\n');
+            while (idx >= 0)
+            {
+                offsets.Add(idx);
+                idx = code.IndexOf('\n', idx + 1);
+            }
+
+            return offsets.ToArray();
         }
     }
 }

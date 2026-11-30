@@ -1,11 +1,12 @@
-﻿using System.Reactive.Linq;
+﻿using System.Diagnostics;
+using System.Reactive.Linq;
 using System.Reactive.Subjects;
 
 namespace ZeUnit;
 
 public class ZeRunner
 {
-    private readonly IEnumerable<ZeTestRunner> runners;    
+    private readonly IEnumerable<ZeTestRunner> runners;
 
     public ZeRunner(IEnumerable<ZeTestRunner> testRunners)
     {
@@ -21,23 +22,17 @@ public class ZeRunner
             return Observable.Return((test, skipped));
         }
 
-        var startTime = DateTime.Now;
+        var startTimestamp = Stopwatch.GetTimestamp();
         try
-        {                
-            var runner = runners.First(n => n.SupportType == test.Method!.ReturnType);            
+        {
+            var runner = runners.First(n => n.SupportType == test.Method!.ReturnType);
             return runner.Run(test, factory, test.Arguments?.Invoke() ?? Array.Empty<object>()).Select(n =>
-            {
-                n.Item2.Duration = DateTime.Now - startTime;
-                return n;
-            });
+                (n.Item1, n.Item2.WithDuration(Stopwatch.GetElapsedTime(startTimestamp))));
         }
         catch (Exception ex)
-        {                
+        {
             return new ZeTestException(test, ex).Select(n =>
-            {
-                n.Item2.Duration = DateTime.Now - startTime;
-                return n;
-            });
+                (n.Item1, n.Item2.WithDuration(Stopwatch.GetElapsedTime(startTimestamp))));
         }
     }
 }

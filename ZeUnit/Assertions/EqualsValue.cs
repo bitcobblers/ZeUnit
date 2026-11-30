@@ -1,38 +1,90 @@
-﻿namespace ZeUnit.Assertions;
+﻿using System.Runtime.CompilerServices;
+
+namespace ZeUnit.Assertions;
 
 public static class EqualsValue
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Fact<TType> Is<TType>(this TType actual, TType expected)
         where TType : IEquatable<TType>
     {
-        return new Fact<TType>(actual).Is(expected);        
+        if (EqualityComparer<TType>.Default.Equals(actual, expected))
+        {
+            return actual is null
+                ? Fact<TType>.PassedNull
+                : new Fact<TType>(actual, isShared: false, passedCount: 1);
+        }
+
+        return FailEquals(actual, expected);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Fact<TType> Is<TType>(this Fact<TType> result, TType expected)
     {
-        var matched = EqualityComparer<TType>.Default.Equals(result.Value, expected);
-        var actualText = result.Value?.ToString() ?? "null";
-        var expectedText = expected?.ToString() ?? "null";
+        if (EqualityComparer<TType>.Default.Equals(result.Value, expected))
+        {
+            return result.RecordPassTyped();
+        }
 
-        return (Fact<TType>)result.Assert(matched
-            ? new AssertPassed($"Value '{expectedText}' matched expected results.")
-            : new AssertFailed($"Value '{actualText}' didn't match the expected value '{expectedText}'."));
+        return FailEqualsOnFact(result, expected);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Fact<TType> IsNot<TType>(this TType actual, TType unexpected)
         where TType : IEquatable<TType>
     {
-        return new Fact<TType>(actual).IsNot(unexpected);
+        if (!EqualityComparer<TType>.Default.Equals(actual, unexpected))
+        {
+            return actual is null
+                ? Fact<TType>.PassedNull
+                : new Fact<TType>(actual, isShared: false, passedCount: 1);
+        }
+
+        return FailNotEquals(actual, unexpected);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Fact<TType> IsNot<TType>(this Fact<TType> result, TType unexpected)
     {
-        var matched = EqualityComparer<TType>.Default.Equals(result.Value, unexpected);
+        if (!EqualityComparer<TType>.Default.Equals(result.Value, unexpected))
+        {
+            return result.RecordPassTyped();
+        }
+
+        return FailNotEqualsOnFact(result, unexpected);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fact<TType> FailEquals<TType>(TType actual, TType expected)
+    {
+        var actualText = actual?.ToString() ?? "null";
+        var expectedText = expected?.ToString() ?? "null";
+        return (Fact<TType>)new Fact<TType>(actual)
+            .Assert(new AssertFailed($"Value '{actualText}' didn't match the expected value '{expectedText}'."));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fact<TType> FailEqualsOnFact<TType>(Fact<TType> result, TType expected)
+    {
+        var actualText = result.Value?.ToString() ?? "null";
+        var expectedText = expected?.ToString() ?? "null";
+        return result.RecordFail(new AssertFailed($"Value '{actualText}' didn't match the expected value '{expectedText}'."));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fact<TType> FailNotEquals<TType>(TType actual, TType unexpected)
+    {
+        var actualText = actual?.ToString() ?? "null";
+        var unexpectedText = unexpected?.ToString() ?? "null";
+        return (Fact<TType>)new Fact<TType>(actual)
+            .Assert(new AssertFailed($"Value '{actualText}' was expected not to equal '{unexpectedText}'."));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fact<TType> FailNotEqualsOnFact<TType>(Fact<TType> result, TType unexpected)
+    {
         var actualText = result.Value?.ToString() ?? "null";
         var unexpectedText = unexpected?.ToString() ?? "null";
-
-        return (Fact<TType>)result.Assert(!matched
-            ? new AssertPassed($"Value '{actualText}' did not match unexpected value '{unexpectedText}'.")
-            : new AssertFailed($"Value '{actualText}' was expected not to equal '{unexpectedText}'."));
+        return result.RecordFail(new AssertFailed($"Value '{actualText}' was expected not to equal '{unexpectedText}'."));
     }
 }

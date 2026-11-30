@@ -1,4 +1,5 @@
 ﻿namespace ZeUnit;
+
 public record MethodCodeInfo(
         string FileName,
         int LineNumber,
@@ -10,21 +11,47 @@ public record MethodCodeInfo(
 
 public class ZeTest
 {
+    private MethodCodeInfo? codeInfo;
+    private Func<MethodCodeInfo?>? codeInfoFactory;
+
     public string Name { get; set; } = string.Empty;
-    
+
     public bool Skipped { get; set; } = false;
 
     public string? SkipReason { get; set; }
 
     public IZeClassFactory? ClassFactory { get; set; }
-    
-    public TypeInfo? Class { get; set; }    
 
-    public MethodCodeInfo CodeInfo { get; set; }
+    public TypeInfo? Class { get; set; }
 
-    public MethodInfo? Method { get; set; }    
+    public MethodCodeInfo? CodeInfo
+    {
+        get
+        {
+            if (codeInfoFactory is { } factory)
+            {
+                codeInfo = factory();
+                codeInfoFactory = null;
+            }
 
-    public Func<object[]>? Arguments { get; set; }    
+            return codeInfo;
+        }
+        set
+        {
+            codeInfo = value;
+            codeInfoFactory = null;
+        }
+    }
+
+    internal void SetCodeInfoFactory(Func<MethodCodeInfo?> factory)
+    {
+        codeInfoFactory = factory;
+        codeInfo = null;
+    }
+
+    public MethodInfo? Method { get; set; }
+
+    public Func<object[]>? Arguments { get; set; }
 
     public string[]? DependsOn { get; set; }
 }

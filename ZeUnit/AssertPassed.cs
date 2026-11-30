@@ -2,6 +2,8 @@
 
 public class AssertPassed : ZeAssert
 {
+    public static readonly AssertPassed Default = new("Assertion passed.");
+
     public AssertPassed(string message)
     {
         this.Status = ZeStatus.Passed;

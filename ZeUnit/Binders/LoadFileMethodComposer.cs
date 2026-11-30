@@ -6,8 +6,8 @@ public class LoadFileMethodComposer : IZeMethodBinder
 {
     private bool disposedValue;
     private readonly LoadFileAttribute attribute;
-    private readonly List<IZeFileLoader> loaders = new()
-    {
+    private static readonly IZeFileLoader[] Loaders =
+    [
         new StreamFileLoader(),
         new FileStreamFileLoader(),
         new ByteArrayFileLoader(),
@@ -16,7 +16,8 @@ public class LoadFileMethodComposer : IZeMethodBinder
         new JsonObjectFileLoader(),
         new DeserializeXmlLoad(),
         new DeserializeJsonLoad(),
-    };
+    ];
+    private static readonly NullFileLoader NullLoader = new();
 
     public LoadFileMethodComposer(ZeBinderAttribute attribute)
     {
@@ -25,22 +26,47 @@ public class LoadFileMethodComposer : IZeMethodBinder
 
     public IEnumerable<MethodBinderInfo> Get(MethodInfo method)
     {
-        var parameters = method.GetParameters()
-            .Select(n => n.ParameterType);
+        var parameterTypes = method.GetParameters()
+            .Select(n => n.ParameterType)
+            .ToArray();
 
-        var key = attribute.FileNames.Length > 0
-            ? string.Join(",", attribute.FileNames.Select(Path.GetFileName))
+        var fileNames = attribute.FileNames;
+        var baseDir = Environment.CurrentDirectory;
+        var key = fileNames.Length > 0
+            ? string.Join(",", fileNames.Select(Path.GetFileName))
             : "File";
 
-        yield return new(key, attribute.FileNames
-            .Select(f => new FileInfo(f))
-            .Zip(parameters)
-            .Select(pair =>
+        yield return new MethodBinderInfo(key, () => LoadArguments(fileNames, parameterTypes, baseDir));
+    }
+
+    private static object[] LoadArguments(string[] fileNames, Type[] parameterTypes, string baseDir)
+    {
+        var count = Math.Min(fileNames.Length, parameterTypes.Length);
+        var result = new object[count];
+        for (var i = 0; i < count; i++)
+        {
+            var resolvedPath = Path.IsPathRooted(fileNames[i])
+                ? fileNames[i]
+                : Path.GetFullPath(fileNames[i], baseDir);
+            var file = new FileInfo(resolvedPath);
+            var loader = FindLoader(parameterTypes[i], file);
+            result[i] = loader.Load(parameterTypes[i], file);
+        }
+
+        return result;
+    }
+
+    private static IZeFileLoader FindLoader(Type parameterType, FileInfo file)
+    {
+        foreach (var loader in Loaders)
+        {
+            if (loader.Match(parameterType, file))
             {
-                var loader = loaders.FirstOrDefault(n => n.Match(pair.Second, pair.First), new NullFileLoader());
-                return loader.Load(pair.Second, pair.First);
-            })
-            .ToArray());
+                return loader;
+            }
+        }
+
+        return NullLoader;
     }
 
     protected virtual void Dispose(bool disposing)
@@ -53,7 +79,6 @@ public class LoadFileMethodComposer : IZeMethodBinder
 
     public void Dispose()
     {
-        // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
         Dispose(disposing: true);
         GC.SuppressFinalize(this);
     }
