@@ -31,10 +31,10 @@ Solution file: `ZeUnit.sln` (8 projects)
 
 Docs, build config, and CI/CD:
 - `qwik-docs/` — Active documentation site (Qwik + Qwik City + Tailwind + MDX; 21 generated pages), built and deployed to GitHub Pages by `.github/workflows/_docfx.yml`.
-- `.github/workflows/` — CI/CD (`cicd.yml`, `_test.yml`, `_nuget.yml`, `_codeql.yml`, `_docfx.yml`, `_calc-variables.yml`, `_create-release.yml`, `code_quality.yml`).
+- `.github/workflows/` — CI/CD (`cicd.yml`, `_test.yml`, `_nuget.yml`, `_docfx.yml`, `_calc-variables.yml`, `_create-release.yml`, `code_quality.yml`).
 - `Directory.Build.props` — Shared MSBuild defaults and NuGet metadata (`Nullable: enable`, `ImplicitUsings: enable`, MIT license, repository/project URLs, package tags; projects use the `net10.0` SDK default C# language version).
-- `Directory.Packages.props` — Central Package Management (`ManagePackageVersionsCentrally: true`) pinning the 12 active `.NET 10` package versions.
-- `qodana.yaml` — JetBrains Qodana (`jetbrains/qodana-dotnet:2023.3`) inspection rules.
+- `Directory.Packages.props` — Central Package Management (`ManagePackageVersionsCentrally: true`) pinning the 13 active `.NET 10` package versions.
+- `qodana.yaml` — JetBrains Qodana (`jetbrains/qodana-dotnet:2026.3`) inspection rules.
 
 ---
 
