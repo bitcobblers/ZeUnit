@@ -20,8 +20,8 @@ jobs:
   calculate-variables:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.calculate-version.outputs.VERSION }}
-      package-version: ${{ steps.calculate-version.outputs.PACKAGE_VERSION }}
+      version: ${{ steps.gitversion.outputs.majorMinorPatch }}
+      package-version: ${{ steps.gitversion.outputs.semVer }}
       package-directory: ${{ github.workspace }}/packages
 
     steps:
@@ -38,28 +38,22 @@ jobs:
             10.0.x
 
       - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v0.10.2
+        uses: gittools/actions/gitversion/setup@v5
         with:
-          versionSpec: "5.x"
+          versionSpec: "7.0.x"
 
       - name: Get Current Version
         id: gitversion
-        uses: gittools/actions/gitversion/execute@v0.10.2
+        uses: gittools/actions/gitversion/execute@v5
 
-      - name: Calculate Package Version
-        id: calculate-version
+      - name: Verify Calculated Version
         shell: pwsh
         run: |
-          function saveOutput($name, $value) {
-            echo "Saving output: $name=$value"
-            echo "$name=$value" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8NoBom -Append
+          $version = "${{ steps.gitversion.outputs.majorMinorPatch }}"
+          $packageVersion = "${{ steps.gitversion.outputs.semVer }}"
+          Write-Host "VERSION=$version"
+          Write-Host "PACKAGE_VERSION=$packageVersion"
+          if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($packageVersion)) {
+            Write-Error "GitVersion failed to produce version outputs."
+            exit 1
           }
-
-          $packageVersion = if ($env:GitVersion_TagName) {
-            $env:GitVersion_MajorMinorPatch + '-' + $env:GitVersion_TagName
-          } else {
-            $env:GitVersion_SemVer
-          }
-
-          saveOutput 'VERSION' $env:GitVersion_MajorMinorPatch
-          saveOutput 'PACKAGE_VERSION' $packageVersion
