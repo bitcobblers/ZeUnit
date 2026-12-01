@@ -18,6 +18,9 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,17 +53,24 @@ jobs:
 
           dotnet pack @packArgs
 
+      - name: NuGet Login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: sergei.golos
+
       - name: Push Packages
         if: true
         shell: pwsh
         env:
           NUGET_SOURCE: https://api.nuget.org/v3/index.json
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           Get-ChildItem -Path ${{ inputs.packages-directory }} *.nupkg | ForEach-Object {
               $pushArgs = @(
               $_.FullName,
-              '--source', '${{ env.NUGET_SOURCE }}',
-              '--api-key', '${{ secrets.NUGETPUBLISH }}',
+              '--source', $env:NUGET_SOURCE,
+              '--api-key', $env:NUGET_API_KEY,
               '--skip-duplicate'
               )
 
