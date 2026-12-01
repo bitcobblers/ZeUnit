@@ -1,6 +1,7 @@
+using System.Reflection;
 using Xunit;
-using Xunit.Abstractions;
 using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Benchmarks.XUnit.LifecycleAndOrderingTests;
 
@@ -10,18 +11,17 @@ public sealed class TestPriorityAttribute(int priority) : Attribute
     public int Priority { get; } = priority;
 }
 
-public sealed class PriorityOrderer : ITestCaseOrderer
+public sealed class PriorityOrderer : ITestMethodOrderer
 {
-    public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
-        where TTestCase : ITestCase
+    public IReadOnlyCollection<TTestMethod> OrderTestMethods<TTestMethod>(IReadOnlyCollection<TTestMethod> testMethods)
+        where TTestMethod : ITestMethod
     {
-        return testCases.OrderBy(tc =>
+        return testMethods.OrderBy(tm =>
         {
-            var attr = tc.TestMethod.Method
-                .GetCustomAttributes(typeof(TestPriorityAttribute).AssemblyQualifiedName!)
-                .FirstOrDefault();
-            return attr?.GetNamedArgument<int>(nameof(TestPriorityAttribute.Priority)) ?? 0;
-        });
+            var method = (tm as IXunitTestMethod)?.Method;
+            var attr = method?.GetCustomAttribute<TestPriorityAttribute>();
+            return attr?.Priority ?? 0;
+        }).ToList();
     }
 }
 
@@ -30,7 +30,11 @@ public sealed class OrderedCounterState
     public int Step;
 }
 
-[TestCaseOrderer("Benchmarks.XUnit.LifecycleAndOrderingTests.PriorityOrderer", "Benchmarks.XUnit")]
+[CollectionDefinition("OrderedReEntry", DisableParallelization = true)]
+public sealed class OrderedReEntryCollection;
+
+[Collection("OrderedReEntry")]
+[TestMethodOrderer(typeof(PriorityOrderer))]
 public class OrderedReEntrySuite(OrderedCounterState state) : IClassFixture<OrderedCounterState>
 {
     [Fact, TestPriority(1)] public void Step1() { state.Step = 1; Assert.Equal(1, state.Step); }
@@ -81,6 +85,6 @@ public class SkippedBenchmarkTests
     [Fact(Skip = "Mirrored skipped test 1")]
     public void SkippedByAttribute() => Assert.Fail("Should be skipped");
 
-    [Fact(Skip = "Mirrored skipped test 2")]
-    public void SkippedAtRuntime() => Assert.Fail("Should be skipped");
+    [Fact]
+    public void SkippedAtRuntime() => Assert.Skip("Mirrored skipped test 2");
 }

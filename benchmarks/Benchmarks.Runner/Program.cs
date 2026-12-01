@@ -2,14 +2,13 @@ using System.Diagnostics;
 using System.Reactive.Linq;
 using System.Reflection;
 using System.Text.Json;
-using System.Xml;
 using Benchmarks.ZeUnit.SimpleTests;
 using NUnit.Framework.Api;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
-using NUnit.Framework.Internal.Filters;
-using Xunit;
-using Xunit.Abstractions;
+using Xunit.Runner.Common;
+using Xunit.Sdk;
+using Xunit.v3;
 using ZeUnit;
 using ZeUnit.Assertions;
 using ZeUnit.Composers;
@@ -17,7 +16,6 @@ using NUnitAssert = NUnit.Framework.Assert;
 using NUnitIs = NUnit.Framework.Is;
 using NUnitDoes = NUnit.Framework.Does;
 using XunitAssert = Xunit.Assert;
-using ZeIs = ZeUnit.Assertions.Is;
 
 namespace Benchmarks.Runner;
 
@@ -41,6 +39,25 @@ internal static class Program
         "LifecycleAndOrderingTests",
     ];
 
+    private static readonly ITestFrameworkDiscoveryOptions XunitDiscoveryOptions =
+        TestFrameworkOptions.ForDiscovery(new TestAssemblyConfiguration
+        {
+            IncludeSourceInformation = false,
+            PreEnumerateTheories = true,
+        });
+
+    private static readonly ITestFrameworkExecutionOptions XunitCollectionsExecutionOptions =
+        TestFrameworkOptions.ForExecution(new TestAssemblyConfiguration
+        {
+            ParallelMode = ParallelMode.Collections,
+        });
+
+    private static readonly ITestFrameworkExecutionOptions XunitParallelAllExecutionOptions =
+        TestFrameworkOptions.ForExecution(new TestAssemblyConfiguration
+        {
+            ParallelMode = ParallelMode.All,
+        });
+
     private sealed record TimingStats(
         double MinMs,
         double MedianMs,
@@ -61,10 +78,15 @@ internal static class Program
         Environment.CurrentDirectory = AppContext.BaseDirectory;
 
         var zeAssembly = typeof(EqualitySimpleTests).Assembly;
-        var xunitAssemblyPath = typeof(global::Benchmarks.XUnit.SimpleTests.EqualitySimpleTests).Assembly.Location;
+        var xunitAssembly = typeof(global::Benchmarks.XUnit.SimpleTests.EqualitySimpleTests).Assembly;
         var nunitAssembly = typeof(global::Benchmarks.NUnit.SimpleTests.EqualitySimpleTests).Assembly;
 
-        Console.WriteLine("=== ZeUnit vs xUnit vs NUnit In-Process Benchmark Suite (.NET 10 Release) ===");
+        var zeVersion = typeof(ZeBuilder).Assembly.GetName().Version?.ToString() ?? "unknown";
+        var xunitVersion = typeof(XunitTestFramework).Assembly.GetName().Version?.ToString() ?? "unknown";
+        var nunitVersion = typeof(NUnitAssert).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+        Console.WriteLine("=== ZeUnit vs xUnit v3 vs NUnit 5 In-Process Benchmark Suite (.NET 10 Release) ===");
+        Console.WriteLine($"Versions -> ZeUnit: {zeVersion} | xUnit (v3 core): {xunitVersion} | NUnit: {nunitVersion}");
         Console.WriteLine($"BaseDirectory: {AppContext.BaseDirectory}");
 
         // 1. Measure Cold (very first call) Discovery before any warmup
@@ -76,10 +98,12 @@ internal static class Program
 
         var xColdSw = Stopwatch.StartNew();
         long xColdAlloc0 = GC.GetTotalAllocatedBytes(precise: true);
-        using var xController = CreateXunitController(xunitAssemblyPath);
-        var xDiscovered = DiscoverXunit(xController);
+        var xController = CreateXunitController(xunitAssembly);
+        var xDiscovered = await DiscoverXunitAsync(xController);
         long xColdAlloc1 = GC.GetTotalAllocatedBytes(precise: true);
         xColdSw.Stop();
+        // Ensure TestContext initialization state flows for subsequent async execution benchmarks
+        Xunit.TestContext.SetForInitialization(NullSink.Instance, diagnosticMessages: false, internalDiagnosticMessages: false);
 
         var nColdSw = Stopwatch.StartNew();
         long nColdAlloc0 = GC.GetTotalAllocatedBytes(precise: true);
@@ -118,11 +142,11 @@ internal static class Program
             ["Warm"] = new Dictionary<string, TimingStats>
             {
                 ["ZeUnit"] = MeasureSync(EngineWarmups, EngineIterations, () => _ = DiscoverZeUnit(zeAssembly).Count),
-                ["xUnit"] = MeasureSync(EngineWarmups, EngineIterations, () =>
-                {
-                    using var c = CreateXunitController(xunitAssemblyPath);
-                    _ = DiscoverXunit(c).Count;
-                }),
+                ["xUnit"] = await MeasureAsync(
+                    EngineWarmups,
+                    EngineIterations,
+                    () => CreateXunitController(xunitAssembly),
+                    async c => _ = (await DiscoverXunitAsync(c)).Count),
                 ["NUnit"] = MeasureSync(EngineWarmups, EngineIterations, () =>
                 {
                     var r = LoadNunitRunner(nunitAssembly);
@@ -145,7 +169,16 @@ internal static class Program
                 EngineIterations,
                 () => { ZeSingletonContainer.Reset(); return DiscoverZeUnit(zeAssembly); },
                 tests => ExecuteZeUnitAsync(tests, zeRunners)),
-            ["xUnit"] = MeasureSync(EngineWarmups, EngineIterations, () => ExecuteXunit(xController, xDiscovered)),
+            ["xUnit"] = await MeasureAsync(
+                EngineWarmups,
+                EngineIterations,
+                static () => 0,
+                _ => ExecuteXunitAsync(xController, xDiscovered, XunitCollectionsExecutionOptions)),
+            ["xUnit_ParallelAll"] = await MeasureAsync(
+                EngineWarmups,
+                EngineIterations,
+                static () => 0,
+                _ => ExecuteXunitAsync(xController, xDiscovered, XunitParallelAllExecutionOptions)),
             ["NUnit"] = MeasureSync(EngineWarmups, EngineIterations, () => LoadNunitRunner(nunitAssembly), r => ExecuteNunit(r, TestFilter.Empty)),
         };
         execution["FullSuite"] = fullRow;
@@ -153,9 +186,7 @@ internal static class Program
 
         foreach (var category in Categories)
         {
-            var xCatTests = xDiscovered
-                .Where(tc => tc.TestMethod.TestClass.Class.Name.StartsWith($"Benchmarks.XUnit.{category}.", StringComparison.Ordinal))
-                .ToList();
+            var xCatTests = FilterXunitCategory(xDiscovered, category);
             var nFilter = TestFilter.FromXml($"<filter><namespace>Benchmarks.NUnit.{category}</namespace></filter>");
 
             var row = new Dictionary<string, TimingStats>
@@ -171,7 +202,16 @@ internal static class Program
                             .ToList();
                     },
                     tests => ExecuteZeUnitAsync(tests, zeRunners)),
-                ["xUnit"] = MeasureSync(EngineWarmups, EngineIterations, () => ExecuteXunit(xController, xCatTests)),
+                ["xUnit"] = await MeasureAsync(
+                    EngineWarmups,
+                    EngineIterations,
+                    static () => 0,
+                    _ => ExecuteXunitAsync(xController, xCatTests, XunitCollectionsExecutionOptions)),
+                ["xUnit_ParallelAll"] = await MeasureAsync(
+                    EngineWarmups,
+                    EngineIterations,
+                    static () => 0,
+                    _ => ExecuteXunitAsync(xController, xCatTests, XunitParallelAllExecutionOptions)),
                 ["NUnit"] = MeasureSync(EngineWarmups, EngineIterations, () => LoadNunitRunner(nunitAssembly), r => ExecuteNunit(r, nFilter)),
             };
             execution[category] = row;
@@ -181,6 +221,12 @@ internal static class Program
         var output = new
         {
             runtime = Environment.Version.ToString(),
+            versions = new
+            {
+                ZeUnit = zeVersion,
+                xUnit = xunitVersion,
+                NUnit = nunitVersion,
+            },
             testCount = 444,
             passedCount = 442,
             skippedCount = 2,
@@ -198,16 +244,38 @@ internal static class Program
     private static List<ZeTest> DiscoverZeUnit(Assembly asm) =>
         new ZeBuilder().With(d => d.FromAssembly(asm)).GetDiscovery().ToList();
 
-    private static XunitFrontController CreateXunitController(string assemblyPath) =>
-        new(AppDomainSupport.Denied, assemblyPath, configFileName: null, shadowCopy: false,
-            shadowCopyFolder: null, sourceInformationProvider: null, diagnosticMessageSink: new NullSink());
-
-    private static List<ITestCase> DiscoverXunit(IFrontController controller)
+    private static InProcessFrontController CreateXunitController(Assembly xunitAssembly)
     {
-        var sink = new DiscoverySink();
-        controller.Find(includeSourceInformation: false, sink, TestFrameworkOptions.ForDiscovery());
-        sink.Done.Wait();
-        return sink.Cases;
+        Xunit.TestContext.SetForInitialization(NullSink.Instance, diagnosticMessages: false, internalDiagnosticMessages: false);
+        return new(ExtensibilityPointFactory.GetTestFramework(xunitAssembly), xunitAssembly, null);
+    }
+
+    private static async Task<List<ITestCase>> DiscoverXunitAsync(InProcessFrontController controller)
+    {
+        var cases = new List<ITestCase>();
+        using var cts = new CancellationTokenSource();
+        await controller.Find(
+            messageSink: NullSink.Instance,
+            options: XunitDiscoveryOptions,
+            filter: static _ => true,
+            cancellationTokenSource: cts,
+            discoveryCallback: (testCase, include) =>
+            {
+                if (include)
+                {
+                    cases.Add(testCase);
+                }
+                return new ValueTask<bool>(true);
+            });
+        return cases;
+    }
+
+    private static List<ITestCase> FilterXunitCategory(List<ITestCase> allCases, string category)
+    {
+        var expectedNs = $"Benchmarks.XUnit.{category}";
+        return allCases
+            .Where(tc => string.Equals(tc.TestClassNamespace, expectedNs, StringComparison.Ordinal))
+            .ToList();
     }
 
     private static NUnitTestAssemblyRunner LoadNunitRunner(Assembly asm)
@@ -245,11 +313,14 @@ internal static class Program
         return (passed, skipped, failed);
     }
 
-    private static (int Passed, int Skipped, int Failed) ExecuteXunit(
-        IFrontController controller, IReadOnlyCollection<ITestCase> cases)
+    private static async Task<(int Passed, int Skipped, int Failed)> ExecuteXunitAsync(
+        InProcessFrontController controller,
+        IReadOnlyCollection<ITestCase> cases,
+        ITestFrameworkExecutionOptions options)
     {
         var sink = new ExecutionSink();
-        controller.RunTests(cases, sink, TestFrameworkOptions.ForExecution());
+        using var cts = new CancellationTokenSource();
+        await controller.Run(sink, options, cases, cts);
         sink.Done.Wait();
         return (sink.Passed, sink.Skipped, sink.Failed);
     }
@@ -264,20 +335,22 @@ internal static class Program
     private static async Task VerifyAllExecutionCounts(
         Assembly zeAsm,
         List<ZeTest> zeAll,
-        IFrontController xController,
+        InProcessFrontController xController,
         List<ITestCase> xAll,
         Assembly nAsm)
     {
         var zeRunners = new ZeBuilder().Runners().ToArray();
         var zFull = await ExecuteZeUnitAsync(zeAll, zeRunners);
-        var xFull = ExecuteXunit(xController, xAll);
+        var xFull = await ExecuteXunitAsync(xController, xAll, XunitCollectionsExecutionOptions);
+        var xFullAll = await ExecuteXunitAsync(xController, xAll, XunitParallelAllExecutionOptions);
         var nFull = ExecuteNunit(LoadNunitRunner(nAsm), TestFilter.Empty);
 
         Console.WriteLine($"\nParity Full -> ZeUnit=({zFull.Passed}p/{zFull.Skipped}s/{zFull.Failed}f) " +
-                          $"xUnit=({xFull.Passed}p/{xFull.Skipped}s/{xFull.Failed}f) " +
+                          $"xUnit(Col)=({xFull.Passed}p/{xFull.Skipped}s/{xFull.Failed}f) " +
+                          $"xUnit(All)=({xFullAll.Passed}p/{xFullAll.Skipped}s/{xFullAll.Failed}f) " +
                           $"NUnit=({nFull.Passed}p/{nFull.Skipped}s/{nFull.Failed}f)");
 
-        if (zFull != (442, 2, 0) || xFull != (442, 2, 0) || nFull != (442, 2, 0))
+        if (zFull != (442, 2, 0) || xFull != (442, 2, 0) || xFullAll != (442, 2, 0) || nFull != (442, 2, 0))
         {
             throw new InvalidOperationException("Full suite execution count mismatch across frameworks!");
         }
@@ -288,19 +361,20 @@ internal static class Program
             var zCat = DiscoverZeUnit(zeAsm)
                 .Where(t => t.Class?.Namespace?.EndsWith($".{cat}", StringComparison.Ordinal) == true)
                 .ToList();
-            var xCat = xAll.Where(tc => tc.TestMethod.TestClass.Class.Name.StartsWith($"Benchmarks.XUnit.{cat}.", StringComparison.Ordinal)).ToList();
+            var xCat = FilterXunitCategory(xAll, cat);
             var nFilter = TestFilter.FromXml($"<filter><namespace>Benchmarks.NUnit.{cat}</namespace></filter>");
 
             var zr = await ExecuteZeUnitAsync(zCat, zeRunners);
-            var xr = ExecuteXunit(xController, xCat);
+            var xr = await ExecuteXunitAsync(xController, xCat, XunitCollectionsExecutionOptions);
+            var xra = await ExecuteXunitAsync(xController, xCat, XunitParallelAllExecutionOptions);
             var nr = ExecuteNunit(LoadNunitRunner(nAsm), nFilter);
 
-            if (zr.Failed != 0 || xr.Failed != 0 || nr.Failed != 0 || zr != xr || xr != nr)
+            if (zr.Failed != 0 || xr.Failed != 0 || xra.Failed != 0 || nr.Failed != 0 || zr != xr || xr != xra || xr != nr)
             {
-                throw new InvalidOperationException($"Category {cat} mismatch: Z={zr}, X={xr}, N={nr}");
+                throw new InvalidOperationException($"Category {cat} mismatch: Z={zr}, X(Col)={xr}, X(All)={xra}, N={nr}");
             }
         }
-        Console.WriteLine("All 8 categories verified with 100% identical Pass/Skip/Fail counts across ZeUnit, xUnit, and NUnit.");
+        Console.WriteLine("All 8 categories verified with 100% identical Pass/Skip/Fail counts across ZeUnit, xUnit (Collections & ParallelAll), and NUnit.");
     }
 
     private static Dictionary<string, Dictionary<string, MicroStats>> RunAssertionMicroBenchmarks()
@@ -475,37 +549,22 @@ internal static class Program
 
     private static void PrintTimingRow(string label, Dictionary<string, TimingStats> row)
     {
+        var parallelAll = row.TryGetValue("xUnit_ParallelAll", out var pAll)
+            ? $" | xUnit(All): {pAll.MedianMs,7:F2} ms ({pAll.MedianAllocKb,7:F1} KB)"
+            : string.Empty;
         Console.WriteLine(
             $"  {label,-28} | ZeUnit: {row["ZeUnit"].MedianMs,7:F2} ms ({row["ZeUnit"].MedianAllocKb,7:F1} KB) | " +
-            $"xUnit: {row["xUnit"].MedianMs,7:F2} ms ({row["xUnit"].MedianAllocKb,7:F1} KB) | " +
+            $"xUnit: {row["xUnit"].MedianMs,7:F2} ms ({row["xUnit"].MedianAllocKb,7:F1} KB){parallelAll} | " +
             $"NUnit: {row["NUnit"].MedianMs,7:F2} ms ({row["NUnit"].MedianAllocKb,7:F1} KB)");
     }
 
-    private sealed class NullSink : LongLivedMarshalByRefObject, IMessageSink
+    private sealed class NullSink : IMessageSink
     {
+        public static readonly NullSink Instance = new();
         public bool OnMessage(IMessageSinkMessage message) => true;
     }
 
-    private sealed class DiscoverySink : LongLivedMarshalByRefObject, IMessageSink
-    {
-        public List<ITestCase> Cases { get; } = [];
-        public ManualResetEventSlim Done { get; } = new(false);
-
-        public bool OnMessage(IMessageSinkMessage message)
-        {
-            if (message is ITestCaseDiscoveryMessage dm)
-            {
-                Cases.AddRange(dm.TestCases);
-            }
-            else if (message is IDiscoveryCompleteMessage)
-            {
-                Done.Set();
-            }
-            return true;
-        }
-    }
-
-    private sealed class ExecutionSink : LongLivedMarshalByRefObject, IMessageSink
+    private sealed class ExecutionSink : IMessageSink
     {
         private int _passed;
         private int _skipped;

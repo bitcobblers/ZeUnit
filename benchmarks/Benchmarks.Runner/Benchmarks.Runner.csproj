@@ -10,8 +10,9 @@
 
   <ItemGroup>
     <PackageReference Include="NUnit" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.utility" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.runner.common" />
   </ItemGroup>
 
   <ItemGroup>

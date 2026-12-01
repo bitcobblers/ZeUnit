@@ -6,11 +6,11 @@ public class OrderedReEntrySuite
 {
     private int _step;
 
-    [Test, Order(1)] public void Step1() { _step = 1; Assert.That(_step, Is.EqualTo(1)); }
-    [Test, Order(2)] public void Step2() { _step += 10; Assert.That(_step, Is.EqualTo(11)); }
-    [Test, Order(3)] public void Step3() { _step += 100; Assert.That(_step, Is.EqualTo(111)); }
-    [Test, Order(4)] public void Step4() { _step += 1000; Assert.That(_step, Is.EqualTo(1111)); }
-    [Test, Order(5)] public void Step5() => Assert.That(_step, Is.EqualTo(1111));
+    [Test] public void Step1() { _step = 1; Assert.That(_step, Is.EqualTo(1)); }
+    [Test, DependsOnTest(nameof(Step1))] public void Step2() { _step += 10; Assert.That(_step, Is.EqualTo(11)); }
+    [Test, DependsOnTest(nameof(Step2))] public void Step3() { _step += 100; Assert.That(_step, Is.EqualTo(111)); }
+    [Test, DependsOnTest(nameof(Step3))] public void Step4() { _step += 1000; Assert.That(_step, Is.EqualTo(1111)); }
+    [Test, DependsOnTest(nameof(Step4))] public void Step5() => Assert.That(_step, Is.EqualTo(1111));
 }
 
 public class MultiAssertionBatchTests
