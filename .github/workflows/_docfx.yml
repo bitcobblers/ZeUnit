@@ -13,12 +13,8 @@ concurrency:
   group: "pages"
   cancel-in-progress: false
 
-jobs:   
-  publish-docs:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-      
+jobs:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,16 +31,23 @@ jobs:
       - name: Install Qwik
         run: npm install
         working-directory: ./qwik-docs
-      
+
       - name: Build Qwik
         run: npm run build
         working-directory: ./qwik-docs
-     
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./qwik-docs/dist
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
