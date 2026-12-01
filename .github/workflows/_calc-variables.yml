@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.gitversion.outputs.majorMinorPatch }}
-      package-version: ${{ steps.gitversion.outputs.semVer }}
+      package-version: ${{ github.ref_type == 'tag' && steps.gitversion.outputs.semVer || steps.gitversion.outputs.majorMinorPatch }}
       package-directory: ${{ github.workspace }}/packages
 
     steps:
@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ steps.gitversion.outputs.majorMinorPatch }}"
-          $packageVersion = "${{ steps.gitversion.outputs.semVer }}"
+          $packageVersion = "${{ github.ref_type == 'tag' && steps.gitversion.outputs.semVer || steps.gitversion.outputs.majorMinorPatch }}"
           Write-Host "VERSION=$version"
           Write-Host "PACKAGE_VERSION=$packageVersion"
           if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($packageVersion)) {
